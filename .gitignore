@@ -1,6 +1,4 @@
 dist/
 __pycache__/
 *.pyc
-workflow/icon.png
 .venv/
-workflow/icon-chatgpt.png
