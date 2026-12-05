@@ -1,6 +1,9 @@
 """Alfred Script Filter: claude.ai 대화 목록을 Alfred 결과 항목(JSON)으로 출력한다.
 
-- 인증: macOS Keychain(service=alfred-ai-launcher, account=sessionKey)의 claude.ai 세션 쿠키
+- 인증: macOS Keychain(service=alfred-ai-launcher)의 claude.ai sessionKey(account=sessionKey),
+  chatgpt.com 세션 토큰(account=chatgpt-session-token)
+- ChatGPT: /api/auth/session 으로 액세스 토큰을 받아 /backend-api/conversations 를 조회. 환경변수
+  SOURCE=chatgpt 이면 ChatGPT 대화만 표시
 - 목록: 비공개 API /api/organizations/{org}/chat_conversations (조직별 최근 대화를 합쳐 최신순 정렬)
 - Cowork 대화: workspace_session_id가 있는 대화는 Cowork 세션과 연결된 대화로 표시한다.
 - 프로젝트 Cowork 세션: 프로젝트마다 /v1/code/sessions?chat_project_id=claude_proj_… 를 조회해 함께 표시
@@ -29,6 +32,11 @@ from pathlib import Path
 BASE = "https://claude.ai"
 KEYCHAIN_SERVICE = "alfred-ai-launcher"
 KEYCHAIN_ACCOUNT = "sessionKey"
+CHATGPT_ACCOUNT = "chatgpt-session-token"  # chatgpt.com __Secure-next-auth.session-token
+CHATGPT_BASE = "https://chatgpt.com"
+CHATGPT_COOKIE = "__Secure-next-auth.session-token"
+CHATGPT_ICON = "icon-chatgpt.png"  # build.sh가 ChatGPT.app 아이콘에서 추출
+SOURCE = os.environ.get("SOURCE", "all")  # all: Claude + ChatGPT, chatgpt: ChatGPT만
 
 LIMIT = int(os.environ.get("CONVERSATION_LIMIT", "50"))
 CACHE_TTL = int(os.environ.get("CACHE_TTL", "15"))
@@ -68,9 +76,9 @@ def log(msg: str) -> None:
 
 # ---------- Keychain ----------
 
-def read_session_key() -> str | None:
+def read_secret(account: str) -> str | None:
     r = subprocess.run(
-        ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
+        ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
         capture_output=True, text=True,
     )
     if r.returncode != 0:
@@ -78,11 +86,19 @@ def read_session_key() -> str | None:
     return r.stdout.strip() or None
 
 
-def write_session_key(value: str) -> None:
+def write_secret(account: str, value: str) -> None:
     subprocess.run(
-        ["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w", value],
+        ["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w", value],
         capture_output=True, check=False,
     )
+
+
+def read_session_key() -> str | None:
+    return read_secret(KEYCHAIN_ACCOUNT)
+
+
+def write_session_key(value: str) -> None:
+    write_secret(KEYCHAIN_ACCOUNT, value)
 
 
 # ---------- API ----------
@@ -222,6 +238,136 @@ def fetch_conversations(key: str) -> list[dict]:
     return items[:LIMIT]
 
 
+class ChatGPTAuthError(Exception):
+    pass
+
+
+def _iso(ts) -> str:
+    if isinstance(ts, (int, float)):
+        return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+    return str(ts or "")
+
+
+CHATGPT_ACCESS_ACCOUNT = "chatgpt-access-token"  # 액세스 토큰(약 10일 유효) 재사용용, Keychain에만 저장
+
+
+class ChatGPTTransient(Exception):
+    """Cloudflare 차단·속도 제한 등 일시적 실패. 이전 목록을 유지한다."""
+
+
+def _jwt_exp(token: str) -> float:
+    import base64
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        return float(json.loads(base64.urlsafe_b64decode(payload)).get("exp", 0))
+    except Exception:
+        return 0.0
+
+
+def _chatgpt_access_token(session_token: str, force: bool = False) -> str:
+    """Keychain에 보관한 액세스 토큰을 쓰고, 만료가 5분 이내면 /api/auth/session 으로 새로 받는다."""
+    from curl_cffi import requests
+
+    if not force:
+        cached = read_secret(CHATGPT_ACCESS_ACCOUNT)
+        if cached and _jwt_exp(cached) - time.time() > 300:
+            return cached
+    r = requests.get(f"{CHATGPT_BASE}/api/auth/session", cookies={CHATGPT_COOKIE: session_token},
+                     impersonate="chrome", timeout=15)
+    if r.status_code == 401:
+        raise ChatGPTAuthError(401)
+    try:
+        data = r.json()
+    except ValueError:  # Cloudflare 챌린지 등 HTML 응답
+        raise ChatGPTTransient(f"auth/session {r.status_code} non-json")
+    if r.status_code != 200:
+        raise ChatGPTTransient(f"auth/session {r.status_code}")
+    access = data.get("accessToken")
+    if not access:  # 200 + 빈 세션: 세션 토큰 만료·로그아웃
+        raise ChatGPTAuthError(200)
+    write_secret(CHATGPT_ACCESS_ACCOUNT, access)
+    new_token = data.get("sessionToken") or r.cookies.get(CHATGPT_COOKIE)
+    if new_token and new_token != session_token and new_token.startswith("eyJ"):
+        write_secret(CHATGPT_ACCOUNT, new_token)  # 세션 토큰이 갱신되면 저장
+    return access
+
+
+def fetch_chatgpt(token: str) -> list[dict]:
+    """chatgpt.com 최근 대화 목록. 액세스 토큰이 거부되면 한 번 새로 받아 재시도한다."""
+    from curl_cffi import requests
+
+    access = _chatgpt_access_token(token)
+    for attempt in range(2):
+        r2 = requests.get(f"{CHATGPT_BASE}/backend-api/conversations",
+                          params={"offset": 0, "limit": min(LIMIT, 100), "order": "updated"},
+                          headers={"Authorization": f"Bearer {access}"}, impersonate="chrome", timeout=15)
+        if r2.status_code == 401 and attempt == 0:
+            access = _chatgpt_access_token(token, force=True)
+            continue
+        break
+    if r2.status_code == 401:
+        raise ChatGPTAuthError(401)
+    try:
+        data = r2.json()
+    except ValueError:
+        raise ChatGPTTransient(f"conversations {r2.status_code} non-json")
+    if r2.status_code != 200:
+        raise ChatGPTTransient(f"conversations {r2.status_code}")
+    out = []
+    for c in data.get("items", []):
+        if c.get("is_archived"):
+            continue
+        out.append({
+            "uuid": c["id"],
+            "name": c.get("title") or "(제목 없음)",
+            "updated_at": _iso(c.get("update_time") or c.get("create_time")),
+            "starred": bool(c.get("is_starred")),
+            "project": None,
+            "org": "",
+            "kind": "chatgpt",
+        })
+    return out
+
+
+def fetch_all() -> tuple[list[dict], list[str]]:
+    """등록된 출처(Claude, ChatGPT)를 동시에 가져온다. (항목, 인증 실패한 출처 목록)"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    claude_key, gpt_token = read_session_key(), read_secret(CHATGPT_ACCOUNT)
+    auth_failed: list[str] = []
+
+    def claude() -> list[dict]:
+        if not claude_key:
+            return []
+        try:
+            return fetch_conversations(claude_key)
+        except AuthError:
+            auth_failed.append("claude")
+            return []
+
+    def chatgpt() -> list[dict]:
+        if not gpt_token:
+            return []
+        try:
+            return fetch_chatgpt(gpt_token)
+        except ChatGPTAuthError:
+            auth_failed.append("chatgpt")
+            return []
+        except ChatGPTTransient as e:  # 일시적 실패: 직전 캐시의 ChatGPT 목록을 그대로 쓴다
+            log(f"chatgpt transient: {e}")
+            return [x for x in (_read_cache()[0] or []) if x.get("kind") == "chatgpt"]
+        except Exception as e:
+            FETCH_ERRORS.append(f"chatgpt {type(e).__name__}")
+            return []
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fc, fg = pool.submit(claude), pool.submit(chatgpt)
+        items = fc.result() + fg.result()
+    items.sort(key=lambda x: x["updated_at"], reverse=True)
+    return items, auth_failed
+
+
 def load_cowork_sessions() -> list[dict]:
     """데스크톱 앱이 로컬에 저장한 Cowork 세션 메타데이터를 읽는다 (보관된 세션 제외)."""
     items = []
@@ -248,20 +394,26 @@ def load_cowork_sessions() -> list[dict]:
     return items
 
 
-def _read_cache() -> tuple[list[dict] | None, float]:
+def _read_cache_full() -> dict:
     try:
         data = json.loads(CACHE_FILE.read_text())
     except (OSError, ValueError):
-        return None, 0.0
-    if isinstance(data, dict):
-        return data.get("items"), data.get("fetched_at", 0.0)
-    return data, 0.0  # 이전 형식(목록만 저장): 만료된 것으로 취급
+        return {}
+    if isinstance(data, list):  # 이전 형식(목록만 저장): 만료된 것으로 취급
+        return {"items": data, "fetched_at": 0.0}
+    return data
 
 
-def _write_cache(items: list[dict]) -> None:
+def _read_cache() -> tuple[list[dict] | None, float]:
+    data = _read_cache_full()
+    return data.get("items"), data.get("fetched_at", 0.0)
+
+
+def _write_cache(items: list[dict], auth_failed: list[str] | None = None, fetched_at: float | None = None) -> None:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = CACHE_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"fetched_at": time.time(), "items": items}, ensure_ascii=False))
+    tmp.write_text(json.dumps({"fetched_at": time.time() if fetched_at is None else fetched_at,
+                               "items": items, "auth_failed": auth_failed or []}, ensure_ascii=False))
     tmp.replace(CACHE_FILE)
 
 
@@ -290,15 +442,15 @@ def _start_background_refresh() -> None:
     LOCK_FILE.write_text(str(p.pid))
 
 
-def refresh(key: str) -> None:
+def refresh() -> None:
     """백그라운드 갱신 본체: 전부 받아오면 캐시를 교체하고, 실패하면 이전 캐시를 그대로 둔다."""
     LOCK_FILE.write_text(str(os.getpid()))
     try:
-        items = fetch_conversations(key)
+        items, auth_failed = fetch_all()
         if FETCH_ERRORS:
             log("partial fetch, cache kept: " + ", ".join(sorted(set(FETCH_ERRORS))))
             return
-        _write_cache(items)
+        _write_cache(items, auth_failed)
         LOCK_FILE.unlink(missing_ok=True)  # 성공: 다음 만료 때 바로 다시 갱신 가능
     except Exception as e:
         log(f"refresh failed: {type(e).__name__}: {e}")
@@ -318,24 +470,22 @@ def mark_read(session_id: str) -> None:
             x["unread"] = False
             changed = True
     if changed:
-        tmp = CACHE_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"fetched_at": fetched_at, "items": items}, ensure_ascii=False))
-        tmp.replace(CACHE_FILE)
+        _write_cache(items, _read_cache_full().get("auth_failed"), fetched_at)
 
 
-def load_conversations(key: str) -> tuple[list[dict], bool]:
-    """(목록, 갱신 중 여부). 캐시가 있으면 만료됐어도 즉시 돌려주고 뒤에서 갱신한다."""
-    items, fetched_at = _read_cache()
-    if items is not None:
-        if time.time() - fetched_at >= CACHE_TTL:
+def load_conversations() -> tuple[list[dict], bool, list[str]]:
+    """(목록, 갱신 중 여부, 인증 실패 출처). 캐시가 있으면 만료됐어도 즉시 돌려주고 뒤에서 갱신한다."""
+    data = _read_cache_full()
+    if data.get("items") is not None:
+        if time.time() - data.get("fetched_at", 0.0) >= CACHE_TTL:
             _start_background_refresh()
-        return items, _refresh_running()
-    items = fetch_conversations(key)  # 캐시가 없을 때만 기다린다
+        return data["items"], _refresh_running(), data.get("auth_failed", [])
+    items, auth_failed = fetch_all()  # 캐시가 없을 때만 기다린다
     if FETCH_ERRORS:  # 일부만 받아온 결과는 캐시하지 않고 다음 검색 때 다시 조회
         log("partial fetch, not cached: " + ", ".join(sorted(set(FETCH_ERRORS))))
     else:
-        _write_cache(items)
-    return items, False
+        _write_cache(items, auth_failed)
+    return items, False, auth_failed
 
 
 # ---------- Alfred 출력 ----------
@@ -379,11 +529,16 @@ def to_alfred_items(convs: list[tuple[int, dict]], show_org: bool) -> list[dict]
     for no, c in convs:
         kind = c.get("kind")
         cowork = kind in ("cowork", "session")  # 대화 링크가 아닌 세션 링크로 여는 항목
-        template = {"cowork": COWORK_URL, "session": SESSION_URL}.get(kind, OPEN_URL)
-        open_url = template.format(uuid=c["uuid"])
-        web_url = open_url if cowork else WEB_URL.format(uuid=c["uuid"])
+        if kind == "chatgpt":
+            open_url = f"chatgpt:{c['uuid']}"  # dispatch.sh가 ChatGPT 앱으로 연다
+            web_url = f"{CHATGPT_BASE}/c/{c['uuid']}"
+        else:
+            template = {"cowork": COWORK_URL, "session": SESSION_URL}.get(kind, OPEN_URL)
+            open_url = template.format(uuid=c["uuid"])
+            web_url = open_url if cowork else WEB_URL.format(uuid=c["uuid"])
         is_cowork = cowork or c.get("cowork_linked")
-        meta = [f"#{no}", "🛠 Cowork" if is_cowork else "", relative_time(c["updated_at"])]
+        label = "🛠 Cowork" if is_cowork else ""  # ChatGPT 대화는 아이콘으로 구분
+        meta = [f"#{no}", label, relative_time(c["updated_at"])]
         if c.get("project"):
             meta.append(f"📁 {c['project']}")
         if show_org and c.get("org"):
@@ -395,6 +550,8 @@ def to_alfred_items(convs: list[tuple[int, dict]], show_org: bool) -> list[dict]
             "arg": open_url,
             "text": {"copy": web_url, "largetype": c["name"]},
         })
+        if kind == "chatgpt":
+            out[-1]["icon"] = {"path": CHATGPT_ICON}
         if not cowork:
             out[-1]["quicklookurl"] = web_url
             out[-1]["mods"] = {"cmd": {"arg": web_url, "subtitle": "브라우저에서 열기"}}
@@ -408,28 +565,46 @@ def message_item(title: str, subtitle: str, arg: str | None = None) -> dict:
     return item
 
 
+CLAUDE_REGISTER = ("sessionKey 등록 (Claude)", "Enter: 입력 창에서 claude.ai sessionKey를 등록합니다", "register")
+CHATGPT_REGISTER = ("ChatGPT 세션 토큰 등록", "Enter: 입력 창에서 chatgpt.com 세션 토큰을 등록합니다", "register:chatgpt")
+
+
 def main(query: str = "") -> dict:
+    gpt_only = SOURCE == "chatgpt"
     if query.strip() == ":key":
-        return {"items": [message_item(
-            "sessionKey 등록", "Enter: 입력 창에서 claude.ai sessionKey를 등록합니다", "register")]}
-    notices: list[dict] = []  # API 오류가 있어도 Cowork 세션은 보여준다
+        regs = [CHATGPT_REGISTER] if gpt_only else [CLAUDE_REGISTER, CHATGPT_REGISTER]
+        return {"items": [message_item(*r) for r in regs]}
+
+    notices: list[dict] = []  # 한 출처에 문제가 있어도 나머지는 보여준다
+    has_claude = bool(read_session_key())
+    has_gpt = bool(read_secret(CHATGPT_ACCOUNT))
+    if not gpt_only and not has_claude:
+        notices.append(message_item("sessionKey가 등록되지 않았습니다", "Enter: Claude sessionKey 등록", "register"))
+    if gpt_only and not has_gpt:
+        notices.append(message_item("ChatGPT 세션 토큰이 등록되지 않았습니다", "Enter: ChatGPT 세션 토큰 등록",
+                                    "register:chatgpt"))
+
     convs: list[dict] = []
     refreshing = False
-    key = read_session_key()
-    if not key:
-        notices.append(message_item(
-            "sessionKey가 등록되지 않았습니다", "Enter: sessionKey 등록", "register"))
-    else:
+    if has_claude or has_gpt:
         try:
-            convs, refreshing = load_conversations(key)
-        except AuthError:
-            notices.append(message_item(
-                "sessionKey가 만료되었거나 올바르지 않습니다", "Enter: sessionKey 다시 등록", "register"))
+            convs, refreshing, auth_failed = load_conversations()
         except Exception as e:  # 네트워크 오류 등
+            auth_failed = []
             notices.append(message_item("대화 목록을 가져오지 못했습니다", f"{type(e).__name__}: {e}"))
+        if "claude" in auth_failed and not gpt_only:
+            notices.append(message_item("sessionKey가 만료되었거나 올바르지 않습니다",
+                                        "Enter: Claude sessionKey 다시 등록", "register"))
+        if "chatgpt" in auth_failed:
+            notices.append(message_item("ChatGPT 세션 토큰이 만료되었거나 올바르지 않습니다",
+                                        "Enter: ChatGPT 세션 토큰 다시 등록", "register:chatgpt"))
 
-    show_org = len({c.get("org") for c in convs}) > 1
-    merged = sorted(convs + load_cowork_sessions(), key=lambda x: x["updated_at"], reverse=True)[:LIMIT]
+    if gpt_only:
+        pool = [c for c in convs if c.get("kind") == "chatgpt"]
+    else:
+        pool = convs + load_cowork_sessions()
+    show_org = len({c.get("org") for c in pool if c.get("org")}) > 1
+    merged = sorted(pool, key=lambda x: x["updated_at"], reverse=True)[:LIMIT]
     hits = search(merged, query)
     if not hits and not notices:
         notices.append(message_item(
@@ -445,8 +620,6 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--mark-read"] and len(sys.argv) > 2:
         mark_read(sys.argv[2])
     elif sys.argv[1:2] == ["--refresh"]:
-        k = read_session_key()
-        if k:
-            refresh(k)
+        refresh()
     else:
         json.dump(main(" ".join(sys.argv[1:])), sys.stdout, ensure_ascii=False)

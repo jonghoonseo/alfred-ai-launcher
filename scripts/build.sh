@@ -8,6 +8,11 @@ ICNS="$(ls /Applications/Claude.app/Contents/Resources/*.icns 2>/dev/null | head
 if [ ! -f "$SRC/icon.png" ] && [ -n "$ICNS" ]; then
   sips -s format png -Z 256 "$ICNS" --out "$SRC/icon.png" >/dev/null
 fi
+GPT_ICNS="/Applications/ChatGPT.app/Contents/Resources/icon-chatgpt.icns"
+[ -f "$GPT_ICNS" ] || GPT_ICNS="/Applications/ChatGPT.app/Contents/Resources/app.icns"
+if [ ! -f "$SRC/icon-chatgpt.png" ] && [ -f "$GPT_ICNS" ]; then
+  sips -s format png -Z 256 "$GPT_ICNS" --out "$SRC/icon-chatgpt.png" >/dev/null
+fi
 plutil -lint "$SRC/info.plist"
 mkdir -p "$ROOT/dist"
 rm -f "$OUT"

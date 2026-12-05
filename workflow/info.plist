@@ -54,11 +54,57 @@
 				<false/>
 			</dict>
 		</array>
+		<key>A1F0C0DE-0004-4000-8000-000000000004</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+			<dict>
+				<key>destinationuid</key>
+				<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+				<key>modifiers</key>
+				<integer>1048576</integer>
+				<key>modifiersubtext</key>
+				<string>브라우저에서 열기</string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
+		<key>A1F0C0DE-0005-4000-8000-000000000005</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+			<dict>
+				<key>destinationuid</key>
+				<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+				<key>modifiers</key>
+				<integer>1048576</integer>
+				<key>modifiersubtext</key>
+				<string>브라우저에서 열기</string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
 	</dict>
 	<key>createdby</key>
 	<string>Jonghoon Seo</string>
 	<key>description</key>
-	<string>claude.ai 대화 목록을 검색하고 Claude 데스크톱 앱에서 연다</string>
+	<string>claude.ai·ChatGPT 대화와 Cowork 세션을 검색하고 각 앱에서 연다</string>
 	<key>disabled</key>
 	<false/>
 	<key>name</key>
@@ -182,12 +228,106 @@
 			<key>version</key>
 			<integer>2</integer>
 		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>alfredfiltersresults</key>
+				<false/>
+				<key>alfredfiltersresultsmatchmode</key>
+				<integer>0</integer>
+				<key>argumenttrimmode</key>
+				<integer>0</integer>
+				<key>argumenttype</key>
+				<integer>1</integer>
+				<key>escaping</key>
+				<integer>0</integer>
+				<key>keyword</key>
+				<string>{var:keyword3}</string>
+				<key>queuedelaycustom</key>
+				<integer>3</integer>
+				<key>queuedelayimmediatelyinitially</key>
+				<true/>
+				<key>queuedelaymode</key>
+				<integer>0</integer>
+				<key>queuemode</key>
+				<integer>1</integer>
+				<key>runningsubtext</key>
+				<string>대화 목록을 불러오는 중…</string>
+				<key>script</key>
+				<string>SOURCE=chatgpt ./run.sh "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>subtext</key>
+				<string>chatgpt.com 대화 목록</string>
+				<key>title</key>
+				<string>ChatGPT 대화 검색</string>
+				<key>type</key>
+				<integer>0</integer>
+				<key>withspace</key>
+				<true/>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.input.scriptfilter</string>
+			<key>uid</key>
+			<string>A1F0C0DE-0004-4000-8000-000000000004</string>
+			<key>version</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>alfredfiltersresults</key>
+				<false/>
+				<key>alfredfiltersresultsmatchmode</key>
+				<integer>0</integer>
+				<key>argumenttrimmode</key>
+				<integer>0</integer>
+				<key>argumenttype</key>
+				<integer>1</integer>
+				<key>escaping</key>
+				<integer>0</integer>
+				<key>keyword</key>
+				<string>{var:keyword4}</string>
+				<key>queuedelaycustom</key>
+				<integer>3</integer>
+				<key>queuedelayimmediatelyinitially</key>
+				<true/>
+				<key>queuedelaymode</key>
+				<integer>0</integer>
+				<key>queuemode</key>
+				<integer>1</integer>
+				<key>runningsubtext</key>
+				<string>대화 목록을 불러오는 중…</string>
+				<key>script</key>
+				<string>SOURCE=chatgpt ./run.sh "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>subtext</key>
+				<string>chatgpt.com 대화 목록</string>
+				<key>title</key>
+				<string>ChatGPT 대화 검색 (한글 키워드)</string>
+				<key>type</key>
+				<integer>0</integer>
+				<key>withspace</key>
+				<true/>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.input.scriptfilter</string>
+			<key>uid</key>
+			<string>A1F0C0DE-0005-4000-8000-000000000005</string>
+			<key>version</key>
+			<integer>3</integer>
+		</dict>
 	</array>
 	<key>readme</key>
-	<string>키워드: ff 또는 ㄹㄹ
-Enter: Claude 데스크톱 앱에서 열기 / ⌘Enter: 브라우저에서 열기 / ⌘C: URL 복사
+	<string>키워드: ff/ㄹㄹ (Claude+ChatGPT), gg/ㅎㅎ (ChatGPT만)
+Enter: 앱에서 열기 / ⌘Enter: 브라우저 / ⌘C: URL 복사
 최초 1회: scripts/install.sh
-sessionKey 등록·갱신: ff :key → Enter</string>
+세션 등록·갱신: ff :key → Enter</string>
 	<key>uidata</key>
 	<dict>
 		<key>A1F0C0DE-0001-4000-8000-000000000001</key>
@@ -210,6 +350,20 @@ sessionKey 등록·갱신: ff :key → Enter</string>
 			<real>50.0</real>
 			<key>ypos</key>
 			<real>200.0</real>
+		</dict>
+		<key>A1F0C0DE-0004-4000-8000-000000000004</key>
+		<dict>
+			<key>xpos</key>
+			<real>50.0</real>
+			<key>ypos</key>
+			<real>350.0</real>
+		</dict>
+		<key>A1F0C0DE-0005-4000-8000-000000000005</key>
+		<dict>
+			<key>xpos</key>
+			<real>50.0</real>
+			<key>ypos</key>
+			<real>500.0</real>
 		</dict>
 	</dict>
 	<key>userconfigurationconfig</key>
@@ -255,6 +409,48 @@ sessionKey 등록·갱신: ff :key → Enter</string>
 			<string>textfield</string>
 			<key>variable</key>
 			<string>keyword2</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>gg</string>
+				<key>placeholder</key>
+				<string>gg</string>
+				<key>required</key>
+				<true/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>ChatGPT 대화만 보는 키워드</string>
+			<key>label</key>
+			<string>Keyword (ChatGPT)</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>keyword3</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>ㅎㅎ</string>
+				<key>placeholder</key>
+				<string>ㅎㅎ</string>
+				<key>required</key>
+				<true/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>한글 입력 상태용 ChatGPT 키워드</string>
+			<key>label</key>
+			<string>Keyword (ChatGPT, 한글)</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>keyword4</string>
 		</dict>
 		<dict>
 			<key>config</key>
@@ -381,6 +577,27 @@ sessionKey 등록·갱신: ff :key → Enter</string>
 			<string>textfield</string>
 			<key>variable</key>
 			<string>UNREAD_MARK</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string></string>
+				<key>placeholder</key>
+				<string>(비움: 기본 브라우저)</string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>비워 두면 기본 브라우저로 연다. 앱 이름(예: ChatGPT)을 넣으면 그 앱으로 연다</string>
+			<key>label</key>
+			<string>ChatGPT 열기 앱</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>CHATGPT_APP</string>
 		</dict>
 	</array>
 	<key>version</key>
