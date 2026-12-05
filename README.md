@@ -78,7 +78,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 | 대화 목록을 가져오지 못했습니다 | 네트워크 확인. 반복되면 `scripts/probe.py`로 API 접근 진단 |
 
 - sessionKey 문제로 대화 목록을 못 가져와도 Cowork 세션은 계속 표시된다.
-- 방금 만든 대화가 안 보이면 `CACHE_TTL`(기본 60초)이 지난 뒤 다시 검색한다.
+- 방금 만든 대화가 안 보이면 `CACHE_TTL`(기본 60초)이 지난 뒤 다시 검색한다. 새 프로젝트는 `META_TTL`(기본 1시간)이 지나야 반영된다.
 - 진단 스크립트 실행 (키 값과 대화 제목은 출력하지 않음)
 
   ```bash
@@ -92,7 +92,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 | `keyword` | `ff` | Alfred 키워드 |
 | `keyword2` | `ㄹㄹ` | 한글 입력 상태용 키워드 |
 | `CONVERSATION_LIMIT` | `50` | 표시할 항목 수 |
-| `CACHE_TTL` | `60` | 대화 목록 캐시 유지 시간(초) |
+| `CACHE_TTL` | `60` | 대화·세션 목록 캐시 유지 시간(초) |
 | `OPEN_URL_TEMPLATE` | `claude://claude.ai/chat/{uuid}` | 대화를 Enter로 열 URL |
 | `UNREAD_MARK` | `🆕` | 읽지 않은 응답이 있는 세션의 제목 앞 표시 |
 | `SESSION_URL_TEMPLATE` | `claude://claude.ai/cowork/{uuid}` | 프로젝트 Cowork 세션(`cse_…`)을 Enter로 열 URL |
@@ -116,16 +116,20 @@ flowchart LR
   A -->|⌘Enter| F[브라우저 claude.ai/chat/&lt;uuid&gt;]
 ```
 
-- 조직(organization)별 최근 대화를 가져와 최신순으로 합친다. 대화 기능이 없는 조직은 건너뛴다.
+- 조직(organization)별 최근 대화를 가져와 최신순으로 합친다.
 - 프로젝트에서 만든 Cowork 세션은 세션 API에서 프로젝트별로 조회한다.
   - 프로젝트 목록(`/api/organizations/{org}/projects`)의 UUID를 `claude_proj_01` + Base58(UUID, 22자) 형식으로 바꿔 `chat_project_id`로 넘긴다.
   - 요청에 데스크톱 앱과 같은 헤더(`anthropic-beta: ccr-byoc-2025-07-29`, `anthropic-client-feature: ccr`, `x-organization-uuid`)를 붙인다.
-  - 프로젝트마다 요청하므로 병렬(최대 8개)로 호출한다. 보관·실패 상태 세션은 제외한다.
+  - 보관·실패 상태 세션은 제외한다.
 - 일부 Cowork 작업은 claude.ai 대화로 저장되며 `workspace_session_id`(`cse_…`)로 세션과 연결된다. 이 필드가 있는 대화에 `🛠 Cowork`를 붙이고, 대화 링크로 연다.
 - 데스크톱 앱의 `~/Library/Application Support/Claude/local-agent-mode-sessions/*/*/local_*.json`에서 이전 방식의 로컬 Cowork 세션을 읽어 대화와 함께 정렬한다.
 - 임시 대화와 보관된 대화·세션은 제외한다.
 - 검색은 스크립트가 수행하고, Alfred의 사용 빈도 기반 재정렬은 끈다(`skipknowledge`). 번호 순서가 항상 최신순으로 유지된다.
-- 대화 목록은 `CACHE_TTL`초 동안 캐시하므로 글자를 입력할 때마다 API를 호출하지 않는다.
+- 캐시
+  - 대화·세션 목록은 `CACHE_TTL`초(기본 60), 조직·프로젝트 목록은 `META_TTL`초(기본 3600) 동안 재사용한다. 글자를 입력할 때마다 API를 호출하지 않는다.
+  - 목록 캐시가 만료되면 이전 목록을 즉시 보여주고 백그라운드에서 갱신한다. 갱신이 끝나면 Alfred가 목록을 다시 그린다(`rerun`).
+  - 갱신이 일부라도 실패하면 이전 캐시를 유지하고 30초 뒤 다시 시도한다.
+- 대화 목록(조직별)과 세션 목록(프로젝트별) 요청은 한꺼번에 병렬로 보낸다. 대화 기능이 없는 조직(Console)은 요청하지 않는다.
 - 서버가 sessionKey를 새 값으로 내려주면 Keychain을 갱신한다.
 
 ## 제약
@@ -135,7 +139,7 @@ flowchart LR
 - sessionKey는 마지막 갱신 시점부터 약 30일 뒤 만료되고, 로그아웃하면 즉시 무효가 된다.
 - `security add-generic-password -w`의 대화형 프롬프트는 입력을 128자에서 자르므로 sessionKey 저장에 쓰지 않는다. `set-session-key.sh`는 `read`로, Alfred 등록 창은 AppleScript 입력 창으로 값을 받는다.
 - 프로젝트에 속하지 않고 대화와도 연결되지 않은 Cowork 세션은 표시하지 않는다.
-- 대화 목록 캐시가 만료된 뒤 첫 조회는 프로젝트 수만큼 API를 호출하므로 수 초 걸린다.
+- 캐시가 전혀 없는 첫 조회는 1~2초 걸린다.
 - 로컬 Cowork 세션을 딥링크로 열면 데스크톱 앱에 "다시 로그인" 경고가 표시될 수 있다. 세션은 정상적으로 열린다.
 
 ## 구조

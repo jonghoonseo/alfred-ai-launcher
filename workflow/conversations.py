@@ -12,7 +12,8 @@
 - 검색: 검색어의 모든 단어가 제목·프로젝트·조직명에 포함된 대화만 남긴다.
   검색어가 ":key"이면 sessionKey 등록 항목만 보여준다.
   검색어가 숫자 N이면 최신순 N번째 대화를 맨 위에 둔다 (예: "ff 2").
-- 캐시: CACHE_TTL초 동안 결과를 재사용한다.
+- 캐시: 목록은 CACHE_TTL초, 조직·프로젝트 목록은 META_TTL초 동안 재사용한다.
+  캐시가 만료되면 이전 목록을 즉시 보여주고 백그라운드에서 갱신한 뒤 Alfred가 다시 그린다(rerun).
 - 서버가 sessionKey를 새 값으로 내려주면 Keychain을 갱신한다.
 """
 from __future__ import annotations
@@ -47,6 +48,10 @@ COWORK_DIR = Path(os.environ.get("COWORK_SESSIONS_DIR")
 CACHE_DIR = Path(os.environ.get("alfred_workflow_cache")
                  or Path.home() / "Library/Caches/alfred-ai-launcher")
 CACHE_FILE = CACHE_DIR / "conversations.json"
+META_FILE = CACHE_DIR / "meta.json"          # 조직·프로젝트 목록 (잘 바뀌지 않음)
+LOCK_FILE = CACHE_DIR / "refresh.lock"       # 백그라운드 갱신 프로세스 PID
+META_TTL = int(os.environ.get("META_TTL", "3600"))
+REFRESH_RETRY = 30  # 갱신 실패 후 다시 시도하기까지 대기(초)
 
 
 class AuthError(Exception):
@@ -92,38 +97,102 @@ def claude_project_id(project_uuid: str) -> str:
     return "claude_proj_01" + out.rjust(22, "1")  # 22자 고정, 앞자리는 Base58의 0("1")로 채움
 
 
-def fetch_project_sessions(key: str, org: dict, skip_ids: set[str]) -> list[dict]:
-    """조직의 프로젝트별 Cowork 세션(보관 제외)을 모은다. 프로젝트마다 요청하므로 병렬로 호출한다."""
+def _get(url: str, key: str, params: dict | None = None, headers: dict | None = None):
+    from curl_cffi import requests  # 설치 확인 이후에만 import
+    return requests.get(url, params=params, headers=headers, cookies={"sessionKey": key},
+                        impersonate="chrome", timeout=15)
+
+
+def load_meta(key: str) -> dict:
+    """조직 목록과 (대화 기능이 있는 조직의) 프로젝트 목록. META_TTL초 동안 캐시한다."""
+    try:
+        meta = json.loads(META_FILE.read_text())
+        if time.time() - meta.get("fetched_at", 0) < META_TTL:
+            return meta
+    except (OSError, ValueError):
+        pass
     from concurrent.futures import ThreadPoolExecutor
-    from curl_cffi import requests
 
-    cookies = {"sessionKey": key}
-    r = requests.get(f"{BASE}/api/organizations/{org['uuid']}/projects", params={"limit": 100},
-                     cookies=cookies, impersonate="chrome", timeout=15)
-    if r.status_code != 200:
-        FETCH_ERRORS.append(f"projects {r.status_code}")
-        return []
-    data = r.json()
-    projects = [p for p in (data if isinstance(data, list) else data.get("data", []))
+    r = _get(f"{BASE}/api/organizations", key)
+    if r.status_code in (401, 403):
+        raise AuthError(r.status_code)
+    r.raise_for_status()
+    orgs = [{"uuid": o["uuid"], "name": o.get("name") or "",
+             "chat": "chat" in (o.get("capabilities") or [])} for o in r.json()]
+
+    def projects(org: dict) -> list[dict]:
+        rp = _get(f"{BASE}/api/organizations/{org['uuid']}/projects", key, {"limit": 100})
+        if rp.status_code != 200:
+            FETCH_ERRORS.append(f"projects {rp.status_code}")
+            return []
+        data = rp.json()
+        return [{"uuid": p["uuid"], "name": p.get("name")}
+                for p in (data if isinstance(data, list) else data.get("data", []))
                 if p.get("uuid") and not p.get("archived_at")]
-    headers = {**CCR_HEADERS, "x-organization-uuid": org["uuid"]}
 
-    def one(project: dict) -> list[dict]:
+    chat_orgs = [o for o in orgs if o["chat"]]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        project_lists = list(pool.map(projects, chat_orgs))
+    meta = {"fetched_at": time.time(), "orgs": orgs,
+            "projects": {o["uuid"]: pl for o, pl in zip(chat_orgs, project_lists)}}
+    if not FETCH_ERRORS:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        META_FILE.write_text(json.dumps(meta, ensure_ascii=False))
+    return meta
+
+
+def fetch_conversations(key: str) -> list[dict]:
+    """대화 목록(조직별)과 Cowork 세션 목록(프로젝트별)을 한꺼번에 병렬로 가져와 최신순으로 합친다."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    meta = load_meta(key)
+    chat_orgs = [o for o in meta["orgs"] if o["chat"]]
+    rotated: list[str] = []
+
+    def chats(org: dict) -> list[dict]:
+        r = _get(f"{BASE}/api/organizations/{org['uuid']}/chat_conversations", key, {"limit": LIMIT})
+        if r.status_code in (401, 403):
+            raise AuthError(r.status_code)
+        if r.status_code != 200:
+            FETCH_ERRORS.append(f"chats {r.status_code}")
+            return []
+        if r.cookies.get("sessionKey") not in (None, key):
+            rotated.append(r.cookies.get("sessionKey"))
+        out = []
+        data = r.json()
+        for c in data if isinstance(data, list) else data.get("data", []):
+            if c.get("is_temporary") or c.get("is_archived"):
+                continue
+            project = c.get("project") or {}
+            out.append({
+                "uuid": c["uuid"],
+                "name": c.get("name") or "(제목 없음)",
+                "updated_at": c.get("updated_at") or c.get("created_at") or "",
+                "starred": bool(c.get("is_starred")),
+                "project": project.get("name") if isinstance(project, dict) else None,
+                "org": org["name"],
+                "cowork_linked": bool(c.get("workspace_session_id")),
+                "workspace_session_id": c.get("workspace_session_id"),
+            })
+        return out
+
+    def sessions(job: tuple[dict, dict]) -> list[dict]:
+        org, project = job
+        headers = {**CCR_HEADERS, "x-organization-uuid": org["uuid"]}
         try:
-            rs = requests.get(f"{BASE}/v1/code/sessions",
-                              params={"limit": 50, "chat_project_id": claude_project_id(project["uuid"])},
-                              headers=headers, cookies=cookies, impersonate="chrome", timeout=15)
+            r = _get(f"{BASE}/v1/code/sessions", key,
+                     {"limit": 50, "chat_project_id": claude_project_id(project["uuid"])}, headers)
         except Exception as e:
             FETCH_ERRORS.append(f"sessions {type(e).__name__}")
             return []
-        if rs.status_code != 200:
-            FETCH_ERRORS.append(f"sessions {rs.status_code}")
+        if r.status_code != 200:
+            FETCH_ERRORS.append(f"sessions {r.status_code}")
             return []
         out = []
-        for it in rs.json().get("data", []):
+        for it in r.json().get("data", []):
             sess = it.get("response_shape", it)
             sid = sess.get("id")
-            if not sid or sid in skip_ids or sess.get("status") in ("archived", "failed"):
+            if not sid or sess.get("status") in ("archived", "failed"):
                 continue
             out.append({
                 "uuid": sid,
@@ -131,56 +200,24 @@ def fetch_project_sessions(key: str, org: dict, skip_ids: set[str]) -> list[dict
                 "updated_at": sess.get("last_event_at") or sess.get("updated_at") or sess.get("created_at") or "",
                 "starred": False,
                 "project": project.get("name"),
-                "org": org.get("name") or "",
+                "org": org["name"],
                 "kind": "session",
                 "unread": bool(sess.get("unread")),
             })
         return out
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        return [x for chunk in pool.map(one, projects) for x in chunk]
+    jobs = [(o, p) for o in chat_orgs for p in meta["projects"].get(o["uuid"], [])]
+    with ThreadPoolExecutor(max_workers=24) as pool:
+        chat_futs = [pool.submit(chats, o) for o in chat_orgs]
+        sess_futs = [pool.submit(sessions, j) for j in jobs]
+        items = [x for f in chat_futs for x in f.result()]
+        session_items = [x for f in sess_futs for x in f.result()]
 
+    linked = {c["workspace_session_id"] for c in items if c.get("workspace_session_id")}
+    items += [x for x in session_items if x["uuid"] not in linked]  # 대화로 이미 보이는 세션은 제외
 
-def fetch_conversations(key: str) -> list[dict]:
-    from curl_cffi import requests  # 설치 확인 이후에만 import
-
-    s = requests.Session(impersonate="chrome")
-    s.cookies.set("sessionKey", key, domain=".claude.ai")
-
-    r = s.get(f"{BASE}/api/organizations", timeout=15)
-    if r.status_code in (401, 403):
-        raise AuthError(r.status_code)
-    r.raise_for_status()
-    orgs = r.json()
-
-    items: list[dict] = []
-    for org in orgs:
-        r2 = s.get(f"{BASE}/api/organizations/{org['uuid']}/chat_conversations",
-                   params={"limit": LIMIT}, timeout=15)
-        if r2.status_code != 200:  # 대화 기능이 없는 조직(API 전용 등)은 건너뛴다
-            continue
-        data = r2.json()
-        for c in data if isinstance(data, list) else data.get("data", []):
-            if c.get("is_temporary") or c.get("is_archived"):
-                continue
-            project = c.get("project") or {}
-            items.append({
-                "uuid": c["uuid"],
-                "name": c.get("name") or "(제목 없음)",
-                "updated_at": c.get("updated_at") or c.get("created_at") or "",
-                "starred": bool(c.get("is_starred")),
-                "project": project.get("name") if isinstance(project, dict) else None,
-                "org": org.get("name") or "",
-                "cowork_linked": bool(c.get("workspace_session_id")),
-                "workspace_session_id": c.get("workspace_session_id"),
-            })
-        linked = {c.get("workspace_session_id") for c in items if c.get("workspace_session_id")}
-        items.extend(fetch_project_sessions(key, org, linked))
-
-    rotated = s.cookies.get("sessionKey", domain=".claude.ai")
-    if rotated and rotated != key:
-        write_session_key(rotated)
-
+    if rotated:
+        write_session_key(rotated[0])
     items.sort(key=lambda x: x["updated_at"], reverse=True)
     return items[:LIMIT]
 
@@ -211,19 +248,78 @@ def load_cowork_sessions() -> list[dict]:
     return items
 
 
-def load_conversations(key: str) -> list[dict]:
+def _read_cache() -> tuple[list[dict] | None, float]:
     try:
-        if time.time() - CACHE_FILE.stat().st_mtime < CACHE_TTL:
-            return json.loads(CACHE_FILE.read_text())
+        data = json.loads(CACHE_FILE.read_text())
     except (OSError, ValueError):
+        return None, 0.0
+    if isinstance(data, dict):
+        return data.get("items"), data.get("fetched_at", 0.0)
+    return data, 0.0  # 이전 형식(목록만 저장): 만료된 것으로 취급
+
+
+def _write_cache(items: list[dict]) -> None:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = CACHE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"fetched_at": time.time(), "items": items}, ensure_ascii=False))
+    tmp.replace(CACHE_FILE)
+
+
+def _refresh_running() -> bool:
+    try:
+        pid = int(LOCK_FILE.read_text())
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _start_background_refresh() -> None:
+    """갱신 프로세스를 띄운다. 실행 중이거나 최근(REFRESH_RETRY초 이내)에 실패했으면 띄우지 않는다."""
+    if _refresh_running():
+        return
+    try:
+        if time.time() - LOCK_FILE.stat().st_mtime < REFRESH_RETRY:
+            return
+    except OSError:
         pass
-    items = fetch_conversations(key)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--refresh"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    LOCK_FILE.write_text(str(p.pid))
+
+
+def refresh(key: str) -> None:
+    """백그라운드 갱신 본체: 전부 받아오면 캐시를 교체하고, 실패하면 이전 캐시를 그대로 둔다."""
+    LOCK_FILE.write_text(str(os.getpid()))
+    try:
+        items = fetch_conversations(key)
+        if FETCH_ERRORS:
+            log("partial fetch, cache kept: " + ", ".join(sorted(set(FETCH_ERRORS))))
+            return
+        _write_cache(items)
+        LOCK_FILE.unlink(missing_ok=True)  # 성공: 다음 만료 때 바로 다시 갱신 가능
+    except Exception as e:
+        log(f"refresh failed: {type(e).__name__}: {e}")
+    finally:
+        if LOCK_FILE.exists():
+            LOCK_FILE.write_text("0")  # 실패: PID를 지워 실행 중이 아님을 표시, mtime으로 재시도 간격 유지
+
+
+def load_conversations(key: str) -> tuple[list[dict], bool]:
+    """(목록, 갱신 중 여부). 캐시가 있으면 만료됐어도 즉시 돌려주고 뒤에서 갱신한다."""
+    items, fetched_at = _read_cache()
+    if items is not None:
+        if time.time() - fetched_at >= CACHE_TTL:
+            _start_background_refresh()
+        return items, _refresh_running()
+    items = fetch_conversations(key)  # 캐시가 없을 때만 기다린다
     if FETCH_ERRORS:  # 일부만 받아온 결과는 캐시하지 않고 다음 검색 때 다시 조회
         log("partial fetch, not cached: " + ", ".join(sorted(set(FETCH_ERRORS))))
-        return items
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    CACHE_FILE.write_text(json.dumps(items, ensure_ascii=False))
-    return items
+    else:
+        _write_cache(items)
+    return items, False
 
 
 # ---------- Alfred 출력 ----------
@@ -302,13 +398,14 @@ def main(query: str = "") -> dict:
             "sessionKey 등록", "Enter: 입력 창에서 claude.ai sessionKey를 등록합니다", "register")]}
     notices: list[dict] = []  # API 오류가 있어도 Cowork 세션은 보여준다
     convs: list[dict] = []
+    refreshing = False
     key = read_session_key()
     if not key:
         notices.append(message_item(
             "sessionKey가 등록되지 않았습니다", "Enter: sessionKey 등록", "register"))
     else:
         try:
-            convs = load_conversations(key)
+            convs, refreshing = load_conversations(key)
         except AuthError:
             notices.append(message_item(
                 "sessionKey가 만료되었거나 올바르지 않습니다", "Enter: sessionKey 다시 등록", "register"))
@@ -322,8 +419,16 @@ def main(query: str = "") -> dict:
         notices.append(message_item(
             f"'{query}'와 일치하는 대화가 없습니다" if query.strip() else "대화가 없습니다", ""))
     # skipknowledge: Alfred가 사용 빈도로 순서를 바꾸지 않도록 최신순/번호 순서를 유지
-    return {"skipknowledge": True, "items": notices + to_alfred_items(hits, show_org)}
+    out = {"skipknowledge": True, "items": notices + to_alfred_items(hits, show_org)}
+    if refreshing:
+        out["rerun"] = 0.5  # 백그라운드 갱신이 끝나면 새 목록으로 다시 그린다
+    return out
 
 
 if __name__ == "__main__":
-    json.dump(main(" ".join(sys.argv[1:])), sys.stdout, ensure_ascii=False)
+    if sys.argv[1:2] == ["--refresh"]:
+        k = read_session_key()
+        if k:
+            refresh(k)
+    else:
+        json.dump(main(" ".join(sys.argv[1:])), sys.stdout, ensure_ascii=False)
