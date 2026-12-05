@@ -31,7 +31,7 @@ KEYCHAIN_SERVICE = "alfred-ai-launcher"
 KEYCHAIN_ACCOUNT = "sessionKey"
 
 LIMIT = int(os.environ.get("CONVERSATION_LIMIT", "50"))
-CACHE_TTL = int(os.environ.get("CACHE_TTL", "60"))
+CACHE_TTL = int(os.environ.get("CACHE_TTL", "15"))
 OPEN_URL = os.environ.get("OPEN_URL_TEMPLATE", "claude://claude.ai/chat/{uuid}")
 WEB_URL = "https://claude.ai/chat/{uuid}"
 COWORK_URL = os.environ.get("COWORK_URL_TEMPLATE", "claude://claude.ai/task/{uuid}")
@@ -307,6 +307,22 @@ def refresh(key: str) -> None:
             LOCK_FILE.write_text("0")  # 실패: PID를 지워 실행 중이 아님을 표시, mtime으로 재시도 간격 유지
 
 
+def mark_read(session_id: str) -> None:
+    """Alfred에서 연 세션의 읽지 않음 표시를 캐시에서 바로 지운다 (서버 반영은 다음 갱신 때 확인)."""
+    items, fetched_at = _read_cache()
+    if not items:
+        return
+    changed = False
+    for x in items:
+        if x.get("uuid") == session_id and x.get("unread"):
+            x["unread"] = False
+            changed = True
+    if changed:
+        tmp = CACHE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"fetched_at": fetched_at, "items": items}, ensure_ascii=False))
+        tmp.replace(CACHE_FILE)
+
+
 def load_conversations(key: str) -> tuple[list[dict], bool]:
     """(목록, 갱신 중 여부). 캐시가 있으면 만료됐어도 즉시 돌려주고 뒤에서 갱신한다."""
     items, fetched_at = _read_cache()
@@ -426,7 +442,9 @@ def main(query: str = "") -> dict:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--refresh"]:
+    if sys.argv[1:2] == ["--mark-read"] and len(sys.argv) > 2:
+        mark_read(sys.argv[2])
+    elif sys.argv[1:2] == ["--refresh"]:
         k = read_session_key()
         if k:
             refresh(k)

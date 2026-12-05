@@ -78,7 +78,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 | 대화 목록을 가져오지 못했습니다 | 네트워크 확인. 반복되면 `scripts/probe.py`로 API 접근 진단 |
 
 - sessionKey 문제로 대화 목록을 못 가져와도 Cowork 세션은 계속 표시된다.
-- 방금 만든 대화가 안 보이면 `CACHE_TTL`(기본 60초)이 지난 뒤 다시 검색한다. 새 프로젝트는 `META_TTL`(기본 1시간)이 지나야 반영된다.
+- 방금 만든 대화가 안 보이면 `CACHE_TTL`(기본 15초)이 지난 뒤 다시 검색한다. 새 프로젝트는 `META_TTL`(기본 1시간)이 지나야 반영된다.
 - 진단 스크립트 실행 (키 값과 대화 제목은 출력하지 않음)
 
   ```bash
@@ -92,7 +92,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 | `keyword` | `ff` | Alfred 키워드 |
 | `keyword2` | `ㄹㄹ` | 한글 입력 상태용 키워드 |
 | `CONVERSATION_LIMIT` | `50` | 표시할 항목 수 |
-| `CACHE_TTL` | `60` | 대화·세션 목록 캐시 유지 시간(초) |
+| `CACHE_TTL` | `15` | 이 시간이 지나면 백그라운드에서 목록 갱신(초). 표시는 항상 즉시 |
 | `OPEN_URL_TEMPLATE` | `claude://claude.ai/chat/{uuid}` | 대화를 Enter로 열 URL |
 | `UNREAD_MARK` | `🆕` | 읽지 않은 응답이 있는 세션의 제목 앞 표시 |
 | `SESSION_URL_TEMPLATE` | `claude://claude.ai/cowork/{uuid}` | 프로젝트 Cowork 세션(`cse_…`)을 Enter로 열 URL |
@@ -126,9 +126,10 @@ flowchart LR
 - 임시 대화와 보관된 대화·세션은 제외한다.
 - 검색은 스크립트가 수행하고, Alfred의 사용 빈도 기반 재정렬은 끈다(`skipknowledge`). 번호 순서가 항상 최신순으로 유지된다.
 - 캐시
-  - 대화·세션 목록은 `CACHE_TTL`초(기본 60), 조직·프로젝트 목록은 `META_TTL`초(기본 3600) 동안 재사용한다. 글자를 입력할 때마다 API를 호출하지 않는다.
+  - 대화·세션 목록은 `CACHE_TTL`초(기본 15), 조직·프로젝트 목록은 `META_TTL`초(기본 3600) 동안 재사용한다. 글자를 입력할 때마다 API를 호출하지 않는다.
   - 목록 캐시가 만료되면 이전 목록을 즉시 보여주고 백그라운드에서 갱신한다. 갱신이 끝나면 Alfred가 목록을 다시 그린다(`rerun`).
   - 갱신이 일부라도 실패하면 이전 캐시를 유지하고 30초 뒤 다시 시도한다.
+  - Alfred에서 연 Cowork 세션은 캐시에서 바로 읽음 처리해 `🆕`를 지운다.
 - 대화 목록(조직별)과 세션 목록(프로젝트별) 요청은 한꺼번에 병렬로 보낸다. 대화 기능이 없는 조직(Console)은 요청하지 않는다.
 - 서버가 sessionKey를 새 값으로 내려주면 Keychain을 갱신한다.
 

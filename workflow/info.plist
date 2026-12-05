@@ -281,16 +281,16 @@ sessionKey 등록·갱신: ff :key → Enter</string>
 			<key>config</key>
 			<dict>
 				<key>default</key>
-				<string>60</string>
+				<string>15</string>
 				<key>placeholder</key>
-				<string>60</string>
+				<string>15</string>
 				<key>required</key>
 				<false/>
 				<key>trim</key>
 				<true/>
 			</dict>
 			<key>description</key>
-			<string>이 시간 안에는 API를 다시 호출하지 않음</string>
+			<string>이 시간이 지나면 백그라운드에서 목록을 갱신 (표시는 즉시)</string>
 			<key>label</key>
 			<string>캐시 유지 시간(초)</string>
 			<key>type</key>
