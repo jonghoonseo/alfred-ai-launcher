@@ -1,0 +1,391 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>bundleid</key>
+	<string>com.jonghoon.alfred-ai-launcher</string>
+	<key>category</key>
+	<string>Productivity</string>
+	<key>connections</key>
+	<dict>
+		<key>A1F0C0DE-0001-4000-8000-000000000001</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+			<dict>
+				<key>destinationuid</key>
+				<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+				<key>modifiers</key>
+				<integer>1048576</integer>
+				<key>modifiersubtext</key>
+				<string>브라우저에서 열기</string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
+		<key>A1F0C0DE-0003-4000-8000-000000000003</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+			<dict>
+				<key>destinationuid</key>
+				<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+				<key>modifiers</key>
+				<integer>1048576</integer>
+				<key>modifiersubtext</key>
+				<string>브라우저에서 열기</string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
+	</dict>
+	<key>createdby</key>
+	<string>Jonghoon Seo</string>
+	<key>description</key>
+	<string>claude.ai 대화 목록을 검색하고 Claude 데스크톱 앱에서 연다</string>
+	<key>disabled</key>
+	<false/>
+	<key>name</key>
+	<string>Claude Conversations</string>
+	<key>objects</key>
+	<array>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>alfredfiltersresults</key>
+				<false/>
+				<key>alfredfiltersresultsmatchmode</key>
+				<integer>0</integer>
+				<key>argumenttrimmode</key>
+				<integer>0</integer>
+				<key>argumenttype</key>
+				<integer>1</integer>
+				<key>escaping</key>
+				<integer>0</integer>
+				<key>keyword</key>
+				<string>{var:keyword}</string>
+				<key>queuedelaycustom</key>
+				<integer>3</integer>
+				<key>queuedelayimmediatelyinitially</key>
+				<true/>
+				<key>queuedelaymode</key>
+				<integer>0</integer>
+				<key>queuemode</key>
+				<integer>1</integer>
+				<key>runningsubtext</key>
+				<string>대화 목록을 불러오는 중…</string>
+				<key>script</key>
+				<string>./run.sh "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>subtext</key>
+				<string>claude.ai 대화 목록</string>
+				<key>title</key>
+				<string>Claude 대화 검색</string>
+				<key>type</key>
+				<integer>0</integer>
+				<key>withspace</key>
+				<true/>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.input.scriptfilter</string>
+			<key>uid</key>
+			<string>A1F0C0DE-0001-4000-8000-000000000001</string>
+			<key>version</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>alfredfiltersresults</key>
+				<false/>
+				<key>alfredfiltersresultsmatchmode</key>
+				<integer>0</integer>
+				<key>argumenttrimmode</key>
+				<integer>0</integer>
+				<key>argumenttype</key>
+				<integer>1</integer>
+				<key>escaping</key>
+				<integer>0</integer>
+				<key>keyword</key>
+				<string>{var:keyword2}</string>
+				<key>queuedelaycustom</key>
+				<integer>3</integer>
+				<key>queuedelayimmediatelyinitially</key>
+				<true/>
+				<key>queuedelaymode</key>
+				<integer>0</integer>
+				<key>queuemode</key>
+				<integer>1</integer>
+				<key>runningsubtext</key>
+				<string>대화 목록을 불러오는 중…</string>
+				<key>script</key>
+				<string>./run.sh "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>subtext</key>
+				<string>claude.ai 대화 목록</string>
+				<key>title</key>
+				<string>Claude 대화 검색 (한글 키워드)</string>
+				<key>type</key>
+				<integer>0</integer>
+				<key>withspace</key>
+				<true/>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.input.scriptfilter</string>
+			<key>uid</key>
+			<string>A1F0C0DE-0003-4000-8000-000000000003</string>
+			<key>version</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>concurrently</key>
+				<false/>
+				<key>escaping</key>
+				<integer>0</integer>
+				<key>script</key>
+				<string>./dispatch.sh "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>type</key>
+				<integer>0</integer>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.action.script</string>
+			<key>uid</key>
+			<string>A1F0C0DE-0002-4000-8000-000000000002</string>
+			<key>version</key>
+			<integer>2</integer>
+		</dict>
+	</array>
+	<key>readme</key>
+	<string>키워드: ff 또는 ㄹㄹ
+Enter: Claude 데스크톱 앱에서 열기 / ⌘Enter: 브라우저에서 열기 / ⌘C: URL 복사
+최초 1회: scripts/install.sh
+sessionKey 등록·갱신: ff :key → Enter</string>
+	<key>uidata</key>
+	<dict>
+		<key>A1F0C0DE-0001-4000-8000-000000000001</key>
+		<dict>
+			<key>xpos</key>
+			<real>50.0</real>
+			<key>ypos</key>
+			<real>50.0</real>
+		</dict>
+		<key>A1F0C0DE-0002-4000-8000-000000000002</key>
+		<dict>
+			<key>xpos</key>
+			<real>300.0</real>
+			<key>ypos</key>
+			<real>50.0</real>
+		</dict>
+		<key>A1F0C0DE-0003-4000-8000-000000000003</key>
+		<dict>
+			<key>xpos</key>
+			<real>50.0</real>
+			<key>ypos</key>
+			<real>200.0</real>
+		</dict>
+	</dict>
+	<key>userconfigurationconfig</key>
+	<array>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>ff</string>
+				<key>placeholder</key>
+				<string>ff</string>
+				<key>required</key>
+				<true/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>Alfred에서 입력할 키워드</string>
+			<key>label</key>
+			<string>Keyword</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>keyword</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>ㄹㄹ</string>
+				<key>placeholder</key>
+				<string>ㄹㄹ</string>
+				<key>required</key>
+				<true/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>한글 입력 상태용 키워드</string>
+			<key>label</key>
+			<string>Keyword (한글)</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>keyword2</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>50</string>
+				<key>placeholder</key>
+				<string>50</string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>조직별로 가져와 최신순으로 합친 뒤 이 개수만 표시</string>
+			<key>label</key>
+			<string>표시할 대화 수</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>CONVERSATION_LIMIT</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>60</string>
+				<key>placeholder</key>
+				<string>60</string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>이 시간 안에는 API를 다시 호출하지 않음</string>
+			<key>label</key>
+			<string>캐시 유지 시간(초)</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>CACHE_TTL</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>claude://claude.ai/chat/{uuid}</string>
+				<key>placeholder</key>
+				<string>claude://claude.ai/chat/{uuid}</string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>{uuid} 자리에 대화 ID가 들어감</string>
+			<key>label</key>
+			<string>열기 URL</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>OPEN_URL_TEMPLATE</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>claude://claude.ai/cowork/{uuid}</string>
+				<key>placeholder</key>
+				<string>claude://claude.ai/cowork/{uuid}</string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>프로젝트 Cowork 세션. {uuid} 자리에 cse_ 세션 ID가 들어감</string>
+			<key>label</key>
+			<string>Cowork 세션 열기 URL</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>SESSION_URL_TEMPLATE</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>claude://claude.ai/task/{uuid}</string>
+				<key>placeholder</key>
+				<string>claude://claude.ai/task/{uuid}</string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>{uuid} 자리에 local_ 세션 ID가 들어감</string>
+			<key>label</key>
+			<string>로컬 Cowork 세션 열기 URL</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>COWORK_URL_TEMPLATE</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>🆕</string>
+				<key>placeholder</key>
+				<string>🆕</string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>읽지 않은 응답이 있는 세션의 제목 앞에 붙는 표시</string>
+			<key>label</key>
+			<string>읽지 않음 표시</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>UNREAD_MARK</string>
+		</dict>
+	</array>
+	<key>version</key>
+	<string>0.1.0</string>
+	<key>webaddress</key>
+	<string></string>
+</dict>
+</plist>
