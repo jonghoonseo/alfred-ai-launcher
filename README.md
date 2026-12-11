@@ -17,18 +17,25 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 
 - 다시 빌드해 가져오면 기존 workflow를 덮어쓴다. Configure에서 바꾼 값은 유지된다.
 
-### 2. sessionKey 등록 (최초 1회, 만료 시 다시)
+### 2. Claude 인증 (자동)
 
-1. Alfred에서 `ff :key` 입력 → Enter
-2. 입력 창이 뜨면 아래 순서로 sessionKey 값을 복사해 붙여넣고 "저장"
+- Claude 데스크톱 앱에 로그인돼 있으면 별도 등록 없이 동작한다. 앱의 쿠키 DB에서 claude.ai `sessionKey`를 읽어 쓴다.
+- 최초 1회 macOS가 `security`의 "Claude Safe Storage" 접근 허용을 묻는다 → "항상 허용"
+  - 이때 만든 복호화 키는 workflow의 Keychain 항목(account `claude-app-cookie-key`)에 보관해 이후에는 즉시 읽는다.
+- 앱의 로그인은 앱을 쓰는 동안 자동으로 연장되므로 다시 등록할 필요가 없다.
+
+#### 직접 등록 (앱을 쓰지 않을 때)
+
+1. Configure에서 "Claude sessionKey 출처"를 "직접 등록 (Keychain)"으로 바꾼다.
+2. Alfred에서 `ff :key` 입력 → Enter
+3. 입력 창에 아래 순서로 sessionKey 값을 복사해 붙여넣고 "저장"
    - 브라우저에서 claude.ai 로그인
    - 개발자도구 → Application → Cookies → `https://claude.ai`
    - `sessionKey` 행의 Value 칸 더블클릭 → ⌘A → ⌘C (`sk-ant-sid…`, 131자 내외)
-3. 저장되면 알림이 뜨고 Alfred 목록이 다시 열린다.
 
-- 입력 창의 "claude.ai 열기" 버튼은 브라우저로 claude.ai를 연 뒤 입력 창을 다시 띄운다.
 - 값은 화면에 가려지며 Keychain(service `alfred-ai-launcher`, account `sessionKey`)에 저장된다.
-- 터미널에서는 `scripts/set-session-key.sh`로 등록한다.
+- 앱에서 읽지 못할 때도 이 값을 쓴다. 터미널에서는 `scripts/set-session-key.sh`로 등록한다.
+- 브라우저 로그인은 브라우저 세션이 끝나면 무효가 되므로 자주 다시 등록해야 할 수 있다.
 
 ### 2-1. ChatGPT 세션 토큰 등록 (선택)
 
@@ -85,7 +92,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 |---|---|
 | 설치가 필요합니다 | `scripts/install.sh` 실행 |
 | sessionKey가 등록되지 않았습니다 | 항목에서 Enter → sessionKey 등록 |
-| sessionKey가 만료되었거나 올바르지 않습니다 | 브라우저에서 claude.ai 재로그인 → 항목에서 Enter → 새 값 등록 |
+| sessionKey가 만료되었거나 올바르지 않습니다 | Claude 데스크톱 앱에 다시 로그인. 직접 등록 방식이면 브라우저에서 재로그인 → 항목에서 Enter → 새 값 등록 |
 | 대화 목록을 가져오지 못했습니다 | 네트워크 확인. 반복되면 `scripts/probe.py`로 API 접근 진단 |
 
 - sessionKey 문제로 대화 목록을 못 가져와도 Cowork 세션은 계속 표시된다.
@@ -101,6 +108,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 | 변수 | 기본값 | 설명 |
 |---|---|---|
 | `keyword` | `ff` | Alfred 키워드 |
+| `CLAUDE_KEY_SOURCE` | `app` | Claude sessionKey 출처. `app`: 데스크톱 앱 쿠키, `keychain`: 직접 등록값 |
 | `keyword2` | `ㄹㄹ` | 한글 입력 상태용 키워드 |
 | `CONVERSATION_LIMIT` | `50` | 표시할 항목 수 |
 | `CACHE_TTL` | `15` | 이 시간이 지나면 백그라운드에서 목록 갱신(초). 표시는 항상 즉시 |
@@ -151,7 +159,9 @@ flowchart LR
 
 - claude.ai의 비공개 API에 의존하므로 응답 형식이 바뀌면 동작하지 않을 수 있다.
 - claude.ai는 Cloudflare로 보호되어 일반 HTTP 클라이언트 요청을 차단한다. Chrome TLS 지문을 재현하는 `curl_cffi`로 요청한다.
-- sessionKey는 마지막 갱신 시점부터 약 30일 뒤 만료되고, 로그아웃하면 즉시 무효가 된다.
+- sessionKey는 마지막 갱신 시점부터 약 30일 뒤 만료되고, 로그아웃하면 즉시 무효가 된다. 데스크톱 앱은 사용 중 자동으로 갱신한다.
+- 앱 쿠키 복호화는 Chromium 방식(Keychain "Claude Safe Storage" → PBKDF2-SHA1 → AES-128-CBC)을 따른다. 앱의 쿠키 저장 방식이 바뀌면 읽지 못할 수 있고, 그때는 직접 등록값을 쓴다.
+- workflow는 앱의 로그인 세션을 함께 쓰며, 앱의 쿠키를 변경하지 않는다.
 - `security add-generic-password -w`의 대화형 프롬프트는 입력을 128자에서 자르므로 sessionKey 저장에 쓰지 않는다. `set-session-key.sh`는 `read`로, Alfred 등록 창은 AppleScript 입력 창으로 값을 받는다.
 - 프로젝트에 속하지 않고 대화와도 연결되지 않은 Cowork 세션은 표시하지 않는다.
 - 캐시가 전혀 없는 첫 조회는 1~2초 걸린다.

@@ -456,6 +456,32 @@ Enter: 앱에서 열기 / ⌘Enter: 브라우저 / ⌘C: URL 복사
 			<key>config</key>
 			<dict>
 				<key>default</key>
+				<string>app</string>
+				<key>pairs</key>
+				<array>
+					<array>
+						<string>Claude 데스크톱 앱 (자동)</string>
+						<string>app</string>
+					</array>
+					<array>
+						<string>직접 등록 (Keychain)</string>
+						<string>keychain</string>
+					</array>
+				</array>
+			</dict>
+			<key>description</key>
+			<string>app: Claude 데스크톱 앱 로그인을 그대로 사용(재등록 불필요). keychain: ff :key로 직접 등록한 값</string>
+			<key>label</key>
+			<string>Claude sessionKey 출처</string>
+			<key>type</key>
+			<string>popupbutton</string>
+			<key>variable</key>
+			<string>CLAUDE_KEY_SOURCE</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
 				<string>50</string>
 				<key>placeholder</key>
 				<string>50</string>

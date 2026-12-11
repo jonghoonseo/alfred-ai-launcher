@@ -1,6 +1,7 @@
 """Alfred Script Filter: claude.ai 대화 목록을 Alfred 결과 항목(JSON)으로 출력한다.
 
-- 인증: macOS Keychain(service=alfred-ai-launcher)의 claude.ai sessionKey(account=sessionKey),
+- 인증: claude.ai sessionKey는 Claude 데스크톱 앱 쿠키에서 읽고(CLAUDE_KEY_SOURCE=app, 기본),
+  읽지 못하면 macOS Keychain(service=alfred-ai-launcher, account=sessionKey)의 수동 등록값을 쓴다.
   chatgpt.com 세션 토큰(account=chatgpt-session-token)
 - ChatGPT: /api/auth/session 으로 액세스 토큰을 받아 /backend-api/conversations 를 조회. 환경변수
   SOURCE=chatgpt 이면 ChatGPT 대화만 표시
@@ -93,7 +94,74 @@ def write_secret(account: str, value: str) -> None:
     )
 
 
+CLAUDE_KEY_SOURCE = os.environ.get("CLAUDE_KEY_SOURCE", "app")  # app: Claude 데스크톱 앱 쿠키, keychain: 수동 등록값
+CLAUDE_APP_COOKIES = Path.home() / "Library/Application Support/Claude/Cookies"
+_app_key_cache: list[str | None] = []
+
+
+APP_KEY_ACCOUNT = "claude-app-cookie-key"  # Claude 앱 쿠키 복호화 키(AES, hex) 보관용
+
+
+def _decrypt_cookie(enc: bytes, key_hex: str, skip: int) -> str | None:
+    plain = subprocess.run(["openssl", "enc", "-d", "-aes-128-cbc", "-nosalt", "-K", key_hex, "-iv", "20" * 16],
+                           input=enc, capture_output=True).stdout[skip:]
+    text = plain.decode("utf-8", "ignore")
+    i = text.find("sk-ant-")
+    return text[i:].strip() if i >= 0 else None
+
+
+def read_claude_app_key() -> str | None:
+    """Claude 데스크톱 앱(Electron)의 쿠키 DB에서 claude.ai sessionKey를 복호화해 읽는다.
+
+    Chromium 쿠키 암호화(macOS): Keychain "Claude Safe Storage" 비밀번호 → PBKDF2-SHA1(saltysalt, 1003회, 16B)
+    → AES-128-CBC(IV=공백 16개). 쿠키 DB meta.version >= 24 이면 평문 앞 32바이트는 도메인 해시다.
+    """
+    if _app_key_cache:
+        return _app_key_cache[0]
+    import hashlib, shutil, sqlite3, tempfile
+
+    value = None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "Cookies"
+            shutil.copy2(CLAUDE_APP_COOKIES, db)  # 앱이 DB를 잠그고 있으므로 복사본을 읽는다
+            con = sqlite3.connect(db)
+            row = con.execute("select encrypted_value from cookies where host_key='.claude.ai' "
+                              "and name='sessionKey' order by last_update_utc desc limit 1").fetchone()
+            ver = con.execute("select value from meta where key='version'").fetchone()
+            con.close()
+        if row and row[0]:
+            enc = row[0][3:] if row[0][:3] in (b"v10", b"v11") else row[0]
+            skip = 32 if ver and int(ver[0]) >= 24 else 0
+            # 복호화 키는 workflow 자신의 Keychain 항목에 보관한다 (앱 항목 조회는 매번 수 초 걸림)
+            for fresh in (False, True):
+                key_hex = None if fresh else read_secret(APP_KEY_ACCOUNT)
+                derived = not key_hex
+                if derived:
+                    pw = subprocess.run(["security", "find-generic-password", "-w", "-s", "Claude Safe Storage"],
+                                        capture_output=True, text=True).stdout.strip()
+                    if not pw:
+                        break
+                    key_hex = hashlib.pbkdf2_hmac("sha1", pw.encode(), b"saltysalt", 1003, 16).hex()
+                value = _decrypt_cookie(enc, key_hex, skip)
+                if value:
+                    if derived:
+                        write_secret(APP_KEY_ACCOUNT, key_hex)
+                    break
+                if derived:
+                    break  # 새로 만든 키로도 실패: 더 시도하지 않음
+    except Exception as e:
+        log(f"claude app key read failed: {type(e).__name__}")
+    _app_key_cache.append(value)
+    return value
+
+
 def read_session_key() -> str | None:
+    """CLAUDE_KEY_SOURCE=app 이면 Claude 앱에서 읽고, 실패하면 수동 등록값(Keychain)을 쓴다."""
+    if CLAUDE_KEY_SOURCE == "app":
+        k = read_claude_app_key()
+        if k:
+            return k
     return read_secret(KEYCHAIN_ACCOUNT)
 
 
@@ -232,8 +300,8 @@ def fetch_conversations(key: str) -> list[dict]:
     linked = {c["workspace_session_id"] for c in items if c.get("workspace_session_id")}
     items += [x for x in session_items if x["uuid"] not in linked]  # 대화로 이미 보이는 세션은 제외
 
-    if rotated:
-        write_session_key(rotated[0])
+    if rotated and not (CLAUDE_KEY_SOURCE == "app" and read_claude_app_key()):
+        write_session_key(rotated[0])  # 앱에서 읽은 키는 앱이 관리하므로 수동 등록값만 갱신
     items.sort(key=lambda x: x["updated_at"], reverse=True)
     return items[:LIMIT]
 
@@ -593,8 +661,9 @@ def main(query: str = "") -> dict:
             auth_failed = []
             notices.append(message_item("대화 목록을 가져오지 못했습니다", f"{type(e).__name__}: {e}"))
         if "claude" in auth_failed and not gpt_only:
-            notices.append(message_item("sessionKey가 만료되었거나 올바르지 않습니다",
-                                        "Enter: Claude sessionKey 다시 등록", "register"))
+            sub = ("Claude 데스크톱 앱에서 다시 로그인하거나, Enter: sessionKey 직접 등록"
+                   if CLAUDE_KEY_SOURCE == "app" else "Enter: Claude sessionKey 다시 등록")
+            notices.append(message_item("sessionKey가 만료되었거나 올바르지 않습니다", sub, "register"))
         if "chatgpt" in auth_failed:
             notices.append(message_item("ChatGPT 세션 토큰이 만료되었거나 올바르지 않습니다",
                                         "Enter: ChatGPT 세션 토큰 다시 등록", "register:chatgpt"))
