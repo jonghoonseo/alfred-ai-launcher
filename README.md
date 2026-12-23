@@ -16,6 +16,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 ```
 
 - 다시 빌드해 가져오면 기존 workflow를 덮어쓴다. Configure에서 바꾼 값은 유지된다.
+- GitHub Actions(Build)가 푸시마다 패키지를 빌드한다. 실행 결과 화면의 Artifacts에서 `.alfredworkflow`를 받아 바로 가져올 수도 있다.
 
 ### 2. Claude 인증 (자동)
 
@@ -184,4 +185,6 @@ scripts/
   build.sh           .alfredworkflow 패키징 (아이콘은 Claude.app·ChatGPT.app에서 추출)
   probe.py           API 접근 진단
 requirements.txt     curl_cffi
+.github/workflows/
+  build.yml          푸시·PR마다 문법 검사와 패키지 빌드, .alfredworkflow를 아티팩트로 업로드
 ```
