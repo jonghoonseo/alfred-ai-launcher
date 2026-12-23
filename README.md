@@ -96,6 +96,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 | 대화 목록을 가져오지 못했습니다 | 네트워크 확인. 반복되면 `scripts/probe.py`로 API 접근 진단 |
 
 - sessionKey 문제로 대화 목록을 못 가져와도 Cowork 세션은 계속 표시된다.
+- 최근 대화가 계속 안 보이면 캐시 폴더(`~/Library/Caches/com.runningwithcrayons.Alfred/Workflow Data/com.jonghoon.alfred-ai-launcher/`)의 `refresh.log`에서 갱신 오류를 확인한다.
 - 방금 만든 대화가 안 보이면 `CACHE_TTL`(기본 15초)이 지난 뒤 다시 검색한다. 새 프로젝트는 `META_TTL`(기본 1시간)이 지나야 반영된다.
 - 진단 스크립트 실행 (키 값과 대화 제목은 출력하지 않음)
 
@@ -150,7 +151,8 @@ flowchart LR
 - 캐시
   - 대화·세션 목록은 `CACHE_TTL`초(기본 15), 조직·프로젝트 목록은 `META_TTL`초(기본 3600) 동안 재사용한다. 글자를 입력할 때마다 API를 호출하지 않는다.
   - 목록 캐시가 만료되면 이전 목록을 즉시 보여주고 백그라운드에서 갱신한다. 갱신이 끝나면 Alfred가 목록을 다시 그린다(`rerun`).
-  - 갱신이 일부라도 실패하면 이전 캐시를 유지하고 30초 뒤 다시 시도한다.
+  - 일부 요청이 실패해도 받아온 결과는 반영하고, 실패한 부분은 이전 캐시의 항목으로 채운다. 갱신 전체가 실패하면 30초 뒤 다시 시도한다.
+  - 갱신 중 발생한 오류는 캐시 폴더(`~/Library/Caches/com.runningwithcrayons.Alfred/Workflow Data/com.jonghoon.alfred-ai-launcher/`)의 `refresh.log`에 남는다.
   - Alfred에서 연 Cowork 세션은 캐시에서 바로 읽음 처리해 `🆕`를 지운다.
 - 대화 목록(조직별)과 세션 목록(프로젝트별) 요청은 한꺼번에 병렬로 보낸다. 대화 기능이 없는 조직(Console)은 요청하지 않는다.
 - 서버가 sessionKey를 새 값으로 내려주면 Keychain을 갱신한다.

@@ -71,8 +71,16 @@ FETCH_ERRORS: list[str] = []  # 일부 조회 실패 기록: 있으면 결과를
 
 
 def log(msg: str) -> None:
-    """Alfred 디버거(stderr)에 출력."""
+    """Alfred 디버거(stderr)와 캐시 폴더의 refresh.log(최근 200줄)에 남긴다."""
+    line = f"{datetime.now().isoformat(timespec='seconds')} [{os.getpid()}] {msg}"
     print(f"[alfred-ai-launcher] {msg}", file=sys.stderr)
+    try:
+        path = CACHE_DIR / "refresh.log"
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        lines = path.read_text().splitlines()[-199:] if path.exists() else []
+        path.write_text("\n".join(lines + [line]) + "\n")
+    except OSError:
+        pass
 
 
 # ---------- Keychain ----------
@@ -510,18 +518,28 @@ def _start_background_refresh() -> None:
     LOCK_FILE.write_text(str(p.pid))
 
 
+def _merge_partial(items: list[dict]) -> list[dict]:
+    """일부 요청이 실패했을 때: 새로 받은 항목에 이전 캐시에만 있던 항목을 이어 붙여 목록이 비지 않게 한다."""
+    seen = {x["uuid"] for x in items}
+    old = [x for x in (_read_cache()[0] or []) if x.get("uuid") not in seen]
+    merged = items + old
+    merged.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
+    return merged
+
+
 def refresh() -> None:
-    """백그라운드 갱신 본체: 전부 받아오면 캐시를 교체하고, 실패하면 이전 캐시를 그대로 둔다."""
+    """백그라운드 갱신 본체. 일부 요청이 실패해도 받아온 만큼은 반영하고, 실패 내용은 refresh.log에 남긴다."""
     LOCK_FILE.write_text(str(os.getpid()))
     try:
         items, auth_failed = fetch_all()
         if FETCH_ERRORS:
-            log("partial fetch, cache kept: " + ", ".join(sorted(set(FETCH_ERRORS))))
-            return
+            log("partial fetch, merged with previous cache: " + ", ".join(sorted(set(FETCH_ERRORS))))
+            items = _merge_partial(items)
         _write_cache(items, auth_failed)
         LOCK_FILE.unlink(missing_ok=True)  # 성공: 다음 만료 때 바로 다시 갱신 가능
     except Exception as e:
-        log(f"refresh failed: {type(e).__name__}: {e}")
+        import traceback
+        log(f"refresh failed: {type(e).__name__}: {e} | " + traceback.format_exc(limit=3).replace("\n", " / "))
     finally:
         if LOCK_FILE.exists():
             LOCK_FILE.write_text("0")  # 실패: PID를 지워 실행 중이 아님을 표시, mtime으로 재시도 간격 유지
@@ -549,10 +567,9 @@ def load_conversations() -> tuple[list[dict], bool, list[str]]:
             _start_background_refresh()
         return data["items"], _refresh_running(), data.get("auth_failed", [])
     items, auth_failed = fetch_all()  # 캐시가 없을 때만 기다린다
-    if FETCH_ERRORS:  # 일부만 받아온 결과는 캐시하지 않고 다음 검색 때 다시 조회
-        log("partial fetch, not cached: " + ", ".join(sorted(set(FETCH_ERRORS))))
-    else:
-        _write_cache(items, auth_failed)
+    if FETCH_ERRORS:
+        log("partial fetch (no previous cache): " + ", ".join(sorted(set(FETCH_ERRORS))))
+    _write_cache(items, auth_failed)
     return items, False, auth_failed
 
 
