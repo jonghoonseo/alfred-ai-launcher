@@ -16,6 +16,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 ```
 
 - 다시 빌드해 가져오면 기존 workflow를 덮어쓴다. Configure에서 바꾼 값은 유지된다.
+- 빌드하지 않고 쓰려면 GitHub Releases에서 최신 `alfred-ai-launcher-vX.Y.Z.alfredworkflow`를 받아 연다. 이 경우에도 `scripts/install.sh`(curl_cffi 설치)는 필요하다.
 - GitHub Actions(Build)가 푸시마다 패키지를 빌드한다. 실행 결과 화면의 Artifacts에서 `.alfredworkflow`를 받아 바로 가져올 수도 있다.
 
 ### 2. Claude 인증 (자동)
@@ -170,6 +171,18 @@ flowchart LR
 - 캐시가 전혀 없는 첫 조회는 1~2초 걸린다.
 - 로컬 Cowork 세션을 딥링크로 열면 데스크톱 앱에 "다시 로그인" 경고가 표시될 수 있다. 세션은 정상적으로 열린다.
 
+## 릴리스
+
+1. `workflow/info.plist`의 `version`을 올리고 커밋한다.
+2. 같은 버전으로 태그를 만들어 푸시한다.
+
+   ```bash
+   git tag -a v0.1.0 -m "v0.1.0"
+   git push origin main:master v0.1.0
+   ```
+
+3. GitHub Actions가 빌드 후 Release를 만들고 `alfred-ai-launcher-v0.1.0.alfredworkflow`를 첨부한다. 태그와 `info.plist` 버전이 다르면 실패한다.
+
 ## 구조
 
 ```
@@ -186,5 +199,5 @@ scripts/
   probe.py           API 접근 진단
 requirements.txt     curl_cffi
 .github/workflows/
-  build.yml          푸시·PR마다 문법 검사와 패키지 빌드, .alfredworkflow를 아티팩트로 업로드
+  build.yml          푸시·PR마다 문법 검사와 패키지 빌드(.alfredworkflow 아티팩트), v* 태그 푸시 시 GitHub Release 생성
 ```
