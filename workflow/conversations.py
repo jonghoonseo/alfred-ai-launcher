@@ -189,10 +189,30 @@ def claude_project_id(project_uuid: str) -> str:
     return "claude_proj_01" + out.rjust(22, "1")  # 22자 고정, 앞자리는 Base58의 0("1")로 채움
 
 
+class ClaudeTransient(Exception):
+    """Cloudflare 차단 등 claude.ai 쪽 일시적 실패. 이전 목록을 유지한다."""
+
+
+def _is_blocked(r) -> bool:
+    """Cloudflare 차단·속도 제한: HTML로 온 403/429/503."""
+    return r.status_code in (403, 429, 503) and "html" in (r.headers.get("content-type") or "")
+
+
+def _is_auth_error(r) -> bool:
+    """진짜 인증 실패: 401, 또는 JSON으로 온 403(permission_error)."""
+    return r.status_code == 401 or (r.status_code == 403 and not _is_blocked(r))
+
+
 def _get(url: str, key: str, params: dict | None = None, headers: dict | None = None):
+    """claude.ai 요청. Cloudflare에 막히면 다른 브라우저 지문으로 한 번 더 시도한다."""
     from curl_cffi import requests  # 설치 확인 이후에만 import
-    return requests.get(url, params=params, headers=headers, cookies={"sessionKey": key},
-                        impersonate="chrome", timeout=15)
+    r = None
+    for imp in ("chrome", "safari17_0"):
+        r = requests.get(url, params=params, headers=headers, cookies={"sessionKey": key},
+                         impersonate=imp, timeout=15)
+        if not _is_blocked(r):
+            break
+    return r
 
 
 def load_meta(key: str) -> dict:
@@ -206,9 +226,10 @@ def load_meta(key: str) -> dict:
     from concurrent.futures import ThreadPoolExecutor
 
     r = _get(f"{BASE}/api/organizations", key)
-    if r.status_code in (401, 403):
+    if _is_auth_error(r):
         raise AuthError(r.status_code)
-    r.raise_for_status()
+    if _is_blocked(r) or r.status_code != 200:
+        raise ClaudeTransient(f"organizations {r.status_code}")
     orgs = [{"uuid": o["uuid"], "name": o.get("name") or "",
              "chat": "chat" in (o.get("capabilities") or [])} for o in r.json()]
 
@@ -243,7 +264,7 @@ def fetch_conversations(key: str) -> list[dict]:
 
     def chats(org: dict) -> list[dict]:
         r = _get(f"{BASE}/api/organizations/{org['uuid']}/chat_conversations", key, {"limit": LIMIT})
-        if r.status_code in (401, 403):
+        if _is_auth_error(r):
             raise AuthError(r.status_code)
         if r.status_code != 200:
             FETCH_ERRORS.append(f"chats {r.status_code}")
@@ -413,14 +434,20 @@ def fetch_all() -> tuple[list[dict], list[str]]:
     claude_key, gpt_token = read_session_key(), read_secret(CHATGPT_ACCOUNT)
     auth_failed: list[str] = []
 
+    def previous_claude() -> list[dict]:
+        return [x for x in (_read_cache()[0] or []) if x.get("kind") != "chatgpt"]
+
     def claude() -> list[dict]:
         if not claude_key:
             return []
         try:
             return fetch_conversations(claude_key)
-        except AuthError:
+        except AuthError:  # 인증 실패: 안내를 띄우되 이전 목록은 유지
             auth_failed.append("claude")
-            return []
+            return previous_claude()
+        except ClaudeTransient as e:  # 일시적 실패: 이전 목록 유지
+            log(f"claude transient: {e}")
+            return previous_claude()
 
     def chatgpt() -> list[dict]:
         if not gpt_token:

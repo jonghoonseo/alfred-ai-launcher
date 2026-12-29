@@ -163,6 +163,7 @@ flowchart LR
 
 - claude.ai의 비공개 API에 의존하므로 응답 형식이 바뀌면 동작하지 않을 수 있다.
 - claude.ai는 Cloudflare로 보호되어 일반 HTTP 클라이언트 요청을 차단한다. Chrome TLS 지문을 재현하는 `curl_cffi`로 요청한다.
+- Cloudflare가 간헐적으로 요청을 막으면(HTML 403·429·503) Safari 지문으로 한 번 더 시도하고, 그래도 막히면 이전 목록을 유지한다. 401 또는 JSON 권한 오류만 인증 실패로 판단하며, 이때도 이전 목록은 유지한 채 안내를 띄운다.
 - sessionKey는 마지막 갱신 시점부터 약 30일 뒤 만료되고, 로그아웃하면 즉시 무효가 된다. 데스크톱 앱은 사용 중 자동으로 갱신한다.
 - 앱 쿠키 복호화는 Chromium 방식(Keychain "Claude Safe Storage" → PBKDF2-SHA1 → AES-128-CBC)을 따른다. 앱의 쿠키 저장 방식이 바뀌면 읽지 못할 수 있고, 그때는 직접 등록값을 쓴다.
 - workflow는 앱의 로그인 세션을 함께 쓰며, 앱의 쿠키를 변경하지 않는다.
