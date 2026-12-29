@@ -627,7 +627,7 @@ Enter: 앱에서 열기 / ⌘Enter: 브라우저 / ⌘C: URL 복사
 		</dict>
 	</array>
 	<key>version</key>
-	<string>0.1.0</string>
+	<string>0.2.0</string>
 	<key>webaddress</key>
 	<string></string>
 </dict>
