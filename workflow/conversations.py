@@ -296,6 +296,7 @@ def fetch_conversations(key: str) -> list[dict]:
                 "uuid": c["uuid"],
                 "name": c.get("name") or "(제목 없음)",
                 "updated_at": c.get("updated_at") or c.get("created_at") or "",
+                "created_at": c.get("created_at") or "",
                 "starred": bool(c.get("is_starred")),
                 "project": project.get("name") if isinstance(project, dict) else None,
                 "org": org["name"],
@@ -326,6 +327,7 @@ def fetch_conversations(key: str) -> list[dict]:
                 "uuid": sid,
                 "name": sess.get("title") or "(제목 없음)",
                 "updated_at": sess.get("last_event_at") or sess.get("updated_at") or sess.get("created_at") or "",
+                "created_at": sess.get("created_at") or "",
                 "starred": False,
                 "project": project.get("name"),
                 "org": org["name"],
@@ -358,6 +360,7 @@ def fetch_conversations(key: str) -> list[dict]:
                     "uuid": t["id"],
                     "name": (first[:80] + ("…" if len(first) > 80 else "")) or "(내용 없음)",
                     "updated_at": t.get("last_reply_at") or t.get("created_at") or "",
+                    "created_at": t.get("created_at") or "",
                     "starred": False,
                     "project": None,
                     "org": org["name"],
@@ -472,6 +475,7 @@ def fetch_chatgpt(token: str) -> list[dict]:
             "uuid": c["id"],
             "name": c.get("title") or "(제목 없음)",
             "updated_at": _iso(c.get("update_time") or c.get("create_time")),
+            "created_at": _iso(c.get("create_time")),
             "starred": bool(c.get("is_starred")),
             "project": None,
             "org": "",
@@ -538,10 +542,14 @@ def load_cowork_sessions() -> list[dict]:
         ts = d.get("lastActivityAt") or d.get("createdAt")
         updated = (datetime.fromtimestamp(ts / 1000, timezone.utc).isoformat()
                    if isinstance(ts, (int, float)) else str(ts or ""))
+        cts = d.get("createdAt")
+        created = (datetime.fromtimestamp(cts / 1000, timezone.utc).isoformat()
+                   if isinstance(cts, (int, float)) else str(cts or ""))
         items.append({
             "uuid": sid,
             "name": d.get("title") or "(제목 없음)",
             "updated_at": updated,
+            "created_at": created,
             "starred": False,
             "project": None,
             "org": "",
