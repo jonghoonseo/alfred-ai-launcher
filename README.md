@@ -1,6 +1,6 @@
 # alfred-ai-launcher
 
-Alfred에서 claude.ai 대화, Cowork 세션(프로젝트·로컬), ChatGPT 대화를 검색하고 바로 여는 workflow.
+Alfred에서 claude.ai 대화, Cowork 세션(프로젝트·로컬), Claude Code 프로젝트 스레드, ChatGPT 대화를 검색하고 바로 여는 workflow.
 
 ## 사용 방법
 
@@ -76,6 +76,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
   - 제목 앞 `★`: 즐겨찾기한 대화
   - 부제목 `#N`: 최신순 번호 (`ff N`으로 선택할 때 쓰는 번호)
   - 부제목 `📁 이름`: 속한 프로젝트
+  - 부제목 `🧵 채널명`: Claude Code 프로젝트 채널의 스레드 (제목은 첫 메시지의 첫 줄). `⏳ 입력 필요`·`⚙️ 작업 중`·`❌ 실패`로 상태 표시
   - ChatGPT 아이콘: ChatGPT 대화 (기본 브라우저에서 열림)
   - 부제목 `🛠 Cowork`: Cowork 작업 (프로젝트의 Cowork 세션, Cowork 세션과 연결된 대화, 로컬 Cowork 세션)
   - 제목 앞 `🆕`: 읽지 않은 응답이 있는 Cowork 세션
@@ -146,6 +147,7 @@ flowchart LR
   - 프로젝트 목록(`/api/organizations/{org}/projects`)의 UUID를 `claude_proj_01` + Base58(UUID, 22자) 형식으로 바꿔 `chat_project_id`로 넘긴다.
   - 요청에 데스크톱 앱과 같은 헤더(`anthropic-beta: ccr-byoc-2025-07-29`, `anthropic-client-feature: ccr`, `x-organization-uuid`)를 붙인다.
   - 보관·실패 상태 세션은 제외한다.
+- Claude Code 프로젝트 스레드는 참여 중인 채널(`/v1/code/channels?scope=joined`, `META_TTL` 동안 캐시)마다 `/v1/code/channels/{id}/threads`를 조회한다. 보관된 스레드는 제외하고, `claude://claude.ai/code/project/<chan_id>?thread=<cmsg_id>`로 연다.
 - 일부 Cowork 작업은 claude.ai 대화로 저장되며 `workspace_session_id`(`cse_…`)로 세션과 연결된다. 이 필드가 있는 대화에 `🛠 Cowork`를 붙이고, 대화 링크로 연다.
 - 데스크톱 앱의 `~/Library/Application Support/Claude/local-agent-mode-sessions/*/*/local_*.json`에서 이전 방식의 로컬 Cowork 세션을 읽어 대화와 함께 정렬한다.
 - 임시 대화와 보관된 대화·세션은 제외한다.

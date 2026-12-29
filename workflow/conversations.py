@@ -9,6 +9,8 @@
 - Cowork 대화: workspace_session_id가 있는 대화는 Cowork 세션과 연결된 대화로 표시한다.
 - 프로젝트 Cowork 세션: 프로젝트마다 /v1/code/sessions?chat_project_id=claude_proj_… 를 조회해 함께 표시
   (claude_proj_ ID = "claude_proj_01" + Base58(프로젝트 UUID)). 대화 목록에 이미 연결된 세션은 중복 제외
+- Claude Code 프로젝트 스레드: 참여 중인 채널(/v1/code/channels?scope=joined)의 스레드를 함께 표시,
+  claude://claude.ai/code/project/<chan_id>?thread=<cmsg_id> 로 연다
 - 로컬 Cowork 세션: 데스크톱 앱의 local-agent-mode-sessions/*/*/local_*.json 을 읽어 함께 표시
 - 열기: 대화는 claude://claude.ai/chat/<uuid>, 프로젝트 Cowork 세션은 claude://claude.ai/cowork/<cse_id>,
   로컬 Cowork 세션은 claude://claude.ai/task/<local_id>
@@ -219,7 +221,7 @@ def load_meta(key: str) -> dict:
     """조직 목록과 (대화 기능이 있는 조직의) 프로젝트 목록. META_TTL초 동안 캐시한다."""
     try:
         meta = json.loads(META_FILE.read_text())
-        if time.time() - meta.get("fetched_at", 0) < META_TTL:
+        if time.time() - meta.get("fetched_at", 0) < META_TTL and "channels" in meta:
             return meta
     except (OSError, ValueError):
         pass
@@ -243,11 +245,24 @@ def load_meta(key: str) -> dict:
                 for p in (data if isinstance(data, list) else data.get("data", []))
                 if p.get("uuid") and not p.get("archived_at")]
 
+    def channels(org: dict) -> list[dict]:
+        """Claude Code 프로젝트 채널(참여 중, 보관 제외)."""
+        headers = {**CCR_HEADERS, "x-organization-uuid": org["uuid"]}
+        rc = _get(f"{BASE}/v1/code/channels", key, {"limit": 100, "scope": "joined"}, headers)
+        if rc.status_code != 200:
+            if rc.status_code not in (403, 404):  # 채널 기능이 없는 조직은 조용히 건너뛴다
+                FETCH_ERRORS.append(f"channels {rc.status_code}")
+            return []
+        return [{"id": ch["id"], "name": ch.get("name") or ""}
+                for ch in rc.json().get("data", []) if ch.get("id") and not ch.get("archived_at")]
+
     chat_orgs = [o for o in orgs if o["chat"]]
     with ThreadPoolExecutor(max_workers=4) as pool:
         project_lists = list(pool.map(projects, chat_orgs))
+        channel_lists = list(pool.map(channels, chat_orgs))
     meta = {"fetched_at": time.time(), "orgs": orgs,
-            "projects": {o["uuid"]: pl for o, pl in zip(chat_orgs, project_lists)}}
+            "projects": {o["uuid"]: pl for o, pl in zip(chat_orgs, project_lists)},
+            "channels": {o["uuid"]: cl for o, cl in zip(chat_orgs, channel_lists)}}
     if not FETCH_ERRORS:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         META_FILE.write_text(json.dumps(meta, ensure_ascii=False))
@@ -319,12 +334,50 @@ def fetch_conversations(key: str) -> list[dict]:
             })
         return out
 
+    def threads(job: tuple[dict, dict]) -> list[dict]:
+        """Claude Code 프로젝트 채널의 스레드(보관 제외). 제목은 첫 메시지의 첫 줄."""
+        org, channel = job
+        headers = {**CCR_HEADERS, "x-organization-uuid": org["uuid"]}
+        try:
+            r = _get(f"{BASE}/v1/code/channels/{channel['id']}/threads", key, {"limit": 50}, headers)
+        except Exception as e:
+            FETCH_ERRORS.append(f"threads {type(e).__name__}")
+            return []
+        if r.status_code != 200:
+            FETCH_ERRORS.append(f"threads {r.status_code}")
+            return []
+        out = []
+        for sec in r.json().get("sections", []):
+            status = sec.get("status")
+            if status == "archived":
+                continue
+            for t in sec.get("data") or []:
+                body = (t.get("body") or "").strip()
+                first = next((ln.strip().lstrip("#>*- ").strip() for ln in body.splitlines() if ln.strip()), "")
+                out.append({
+                    "uuid": t["id"],
+                    "name": (first[:80] + ("…" if len(first) > 80 else "")) or "(내용 없음)",
+                    "updated_at": t.get("last_reply_at") or t.get("created_at") or "",
+                    "starred": False,
+                    "project": None,
+                    "org": org["name"],
+                    "kind": "thread",
+                    "channel_id": channel["id"],
+                    "channel": channel["name"],
+                    "status": status,
+                    "unread": bool(t.get("has_unread")),
+                })
+        return out
+
     jobs = [(o, p) for o in chat_orgs for p in meta["projects"].get(o["uuid"], [])]
+    thread_jobs = [(o, ch) for o in chat_orgs for ch in meta.get("channels", {}).get(o["uuid"], [])]
     with ThreadPoolExecutor(max_workers=24) as pool:
         chat_futs = [pool.submit(chats, o) for o in chat_orgs]
         sess_futs = [pool.submit(sessions, j) for j in jobs]
+        thread_futs = [pool.submit(threads, j) for j in thread_jobs]
         items = [x for f in chat_futs for x in f.result()]
         session_items = [x for f in sess_futs for x in f.result()]
+        items += [x for f in thread_futs for x in f.result()]
 
     linked = {c["workspace_session_id"] for c in items if c.get("workspace_session_id")}
     items += [x for x in session_items if x["uuid"] not in linked]  # 대화로 이미 보이는 세션은 제외
@@ -644,12 +697,20 @@ def to_alfred_items(convs: list[tuple[int, dict]], show_org: bool) -> list[dict]
         if kind == "chatgpt":
             open_url = f"chatgpt:{c['uuid']}"  # dispatch.sh가 ChatGPT 앱으로 연다
             web_url = f"{CHATGPT_BASE}/c/{c['uuid']}"
+        elif kind == "thread":
+            path = f"code/project/{c['channel_id']}?thread={c['uuid']}"
+            open_url = f"claude://claude.ai/{path}"
+            web_url = f"{BASE}/{path}"
         else:
             template = {"cowork": COWORK_URL, "session": SESSION_URL}.get(kind, OPEN_URL)
             open_url = template.format(uuid=c["uuid"])
             web_url = open_url if cowork else WEB_URL.format(uuid=c["uuid"])
         is_cowork = cowork or c.get("cowork_linked")
         label = "🛠 Cowork" if is_cowork else ""  # ChatGPT 대화는 아이콘으로 구분
+        if kind == "thread":
+            label = f"🧵 {c.get('channel') or '스레드'}"
+            label += {"needs_input": " · ⏳ 입력 필요", "working": " · ⚙️ 작업 중", "failed": " · ❌ 실패"}.get(
+                c.get("status"), "")
         meta = [f"#{no}", label, relative_time(c["updated_at"])]
         if c.get("project"):
             meta.append(f"📁 {c['project']}")
@@ -664,7 +725,9 @@ def to_alfred_items(convs: list[tuple[int, dict]], show_org: bool) -> list[dict]
         })
         if kind == "chatgpt":
             out[-1]["icon"] = {"path": CHATGPT_ICON}
-        if not cowork:
+        if kind == "thread":
+            out[-1]["mods"] = {"cmd": {"arg": web_url, "subtitle": "브라우저에서 열기"}}
+        if not cowork and kind != "thread":
             out[-1]["quicklookurl"] = web_url
             out[-1]["mods"] = {"cmd": {"arg": web_url, "subtitle": "브라우저에서 열기"}}
     return out
