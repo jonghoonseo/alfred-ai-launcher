@@ -8,8 +8,9 @@ case "$1" in
   "") exit 0 ;;
   chatgpt:*)
     URL="https://chatgpt.com/c/${1#chatgpt:}"
-    # CHATGPT_APP이 비어 있으면 기본 브라우저. 현재 ChatGPT 앱(Chromium 기반)은 대화 URL을 웹 탭으로 열어 실패한다
-    if [ -n "${CHATGPT_APP:-}" ]; then open -a "$CHATGPT_APP" "$URL" 2>/dev/null || open "$URL"; else open "$URL"; fi ;;
+    # 기본은 ChatGPT 앱(26.12 이후 대화 URL을 받아 해당 대화를 연다). 앱이 없거나 CHATGPT_APP을 비우면 기본 브라우저
+    APP="${CHATGPT_APP-ChatGPT}"
+    if [ -n "$APP" ]; then open -a "$APP" "$URL" 2>/dev/null || open "$URL"; else open "$URL"; fi ;;
   claude://claude.ai/code/project/*\?thread=*)
     open "$1"
     # 연 스레드는 캐시에서 바로 읽음 처리

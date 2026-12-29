@@ -608,16 +608,16 @@ Enter: 앱에서 열기 / ⌘Enter: 브라우저 / ⌘C: URL 복사
 			<key>config</key>
 			<dict>
 				<key>default</key>
-				<string></string>
+				<string>ChatGPT</string>
 				<key>placeholder</key>
-				<string>(비움: 기본 브라우저)</string>
+				<string>ChatGPT (비우면 기본 브라우저)</string>
 				<key>required</key>
 				<false/>
 				<key>trim</key>
 				<true/>
 			</dict>
 			<key>description</key>
-			<string>비워 두면 기본 브라우저로 연다. 앱 이름(예: ChatGPT)을 넣으면 그 앱으로 연다</string>
+			<string>ChatGPT 대화를 열 앱 이름. 비워 두면 기본 브라우저로 연다</string>
 			<key>label</key>
 			<string>ChatGPT 열기 앱</string>
 			<key>type</key>

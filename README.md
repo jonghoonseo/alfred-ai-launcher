@@ -77,7 +77,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
   - 부제목 `#N`: 최신순 번호 (`ff N`으로 선택할 때 쓰는 번호)
   - 부제목 `📁 이름`: 속한 프로젝트
   - 부제목 `🧵 채널명`: Claude Code 프로젝트 채널의 스레드 (제목은 첫 메시지의 첫 줄). `⏳ 입력 필요`·`⚙️ 작업 중`·`❌ 실패`로 상태 표시
-  - ChatGPT 아이콘: ChatGPT 대화 (기본 브라우저에서 열림)
+  - ChatGPT 아이콘: ChatGPT 대화 (ChatGPT 앱에서 열림)
   - 부제목 `🛠 Cowork`: Cowork 작업 (프로젝트의 Cowork 세션, Cowork 세션과 연결된 대화, 로컬 Cowork 세션)
   - 제목 앞 `🆕`: 읽지 않은 응답이 있는 Cowork 세션
   - 소속 조직이 여러 개면 부제목 끝에 조직명이 붙는다.
@@ -117,7 +117,7 @@ open dist/alfred-ai-launcher.alfredworkflow     # Alfred로 가져오기
 | `CONVERSATION_LIMIT` | `50` | 표시할 항목 수 |
 | `CACHE_TTL` | `15` | 이 시간이 지나면 백그라운드에서 목록 갱신(초). 표시는 항상 즉시 |
 | `keyword3` / `keyword4` | `gg` / `ㅎㅎ` | ChatGPT 대화만 보는 키워드 |
-| `CHATGPT_APP` | (비움) | ChatGPT 대화를 열 앱. 비우면 기본 브라우저 |
+| `CHATGPT_APP` | `ChatGPT` | ChatGPT 대화를 열 앱. 비우면 기본 브라우저 |
 | `OPEN_URL_TEMPLATE` | `claude://claude.ai/chat/{uuid}` | 대화를 Enter로 열 URL |
 | `UNREAD_MARK` | `🆕` | 읽지 않은 응답이 있는 세션의 제목 앞 표시 |
 | `SESSION_URL_TEMPLATE` | `claude://claude.ai/cowork/{uuid}` | 프로젝트 Cowork 세션(`cse_…`)을 Enter로 열 URL |
@@ -173,6 +173,8 @@ flowchart LR
 - 프로젝트에 속하지 않고 대화와도 연결되지 않은 Cowork 세션은 표시하지 않는다.
 - 캐시가 전혀 없는 첫 조회는 1~2초 걸린다.
 - 로컬 Cowork 세션을 딥링크로 열면 데스크톱 앱에 "다시 로그인" 경고가 표시될 수 있다. 세션은 정상적으로 열린다.
+- ChatGPT 대화 목록은 chatgpt.com의 비공개 API(`/api/auth/session` → `/backend-api/conversations`)에 의존한다. Cloudflare 차단은 일시적 실패로 보고 이전 목록을 유지한다.
+- ChatGPT 대화는 `open -a ChatGPT https://chatgpt.com/c/<id>`로 ChatGPT 앱(26.1215 이상)에서 연다. 앱이 없으면 기본 브라우저로 연다.
 
 ## 릴리스
 
